@@ -66,15 +66,21 @@ export type RulesetListing =
   | { readonly ok: true; readonly rulesets: RulesetSummary[] }
   | { readonly ok: false; readonly error: string };
 
+/** The most rulesets one read returns. */
+const PAGE = 100;
+
 /** The rulesets GitHub already has. A listing that can't be read is never
  * taken as empty: setup would offer to create rulesets that may already
- * exist, or call the repository protected without having looked. */
+ * exist, or call the repository protected without having looked. A full
+ * page counts as unreadable too: the judge's ruleset could be on the next
+ * one, and setup would offer a second. */
 export async function listRulesets(
   ctx: Context,
   repoRoot: string,
   path: string,
 ): Promise<RulesetListing> {
-  const listed = await ctx.gh.run(["api", path], repoRoot);
+  const page = `${path}?per_page=${String(PAGE)}`;
+  const listed = await ctx.gh.run(["api", page], repoRoot);
   if (listed.code !== 0) {
     return { ok: false, error: (listed.stderr || listed.stdout).trim() };
   }
@@ -82,11 +88,17 @@ export async function listRulesets(
   try {
     parsed = JSON.parse(listed.stdout);
   } catch {
-    return { ok: false, error: `unexpected reply from ${path}` };
+    return { ok: false, error: `unexpected reply from ${page}` };
   }
-  return isRulesetSummaryArray(parsed)
-    ? { ok: true, rulesets: parsed }
-    : { ok: false, error: `unexpected reply from ${path}` };
+  if (!isRulesetSummaryArray(parsed)) {
+    return { ok: false, error: `unexpected reply from ${page}` };
+  }
+  return parsed.length >= PAGE
+    ? {
+        ok: false,
+        error: `GitHub listed ${String(PAGE)} rulesets, the most one read returns, so the list may be incomplete`,
+      }
+    : { ok: true, rulesets: parsed };
 }
 
 export function listingUnreadable(error: string): string {

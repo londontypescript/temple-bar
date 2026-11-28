@@ -1,56 +1,111 @@
+// Setup requires the gate and title checks in its `main` ruleset once their
+// workflows are on the default branch, through the stateful GitHub fake.
+
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { rulesetBody } from "./github-ruleset.ts";
-import { judgeRulesetBody } from "./judge-ruleset.ts";
+import { codeScanningRule } from "./code-scanning.ts";
+import { rulesetBody, type RulesetRule } from "./github-ruleset.ts";
+import { REQUIRED_CHECKS, requiredChecksRule } from "./required-checks.ts";
+import { RERUN_INIT } from "./requirements.ts";
 import {
   GATE_CHECK,
   GATE_WORKFLOW_PATH,
   PR_TITLE_CHECK,
   PR_TITLE_WORKFLOW_PATH,
 } from "./workflows.ts";
-import { CODEQL_RULE } from "./testing/code-scanning-fake.ts";
 import {
-  BASE,
-  CHECKS,
-  error,
-  JUDGE,
-  MAIN,
-  missing,
+  finishedWorld,
+  judgeRuleset,
+  mainRuleset,
+  MAIN_ID,
+  protect,
+  writeTargets,
+} from "./testing/github-world-presets.ts";
+import {
+  failure,
   ok,
-  OTHER,
-  setup,
-  writes,
-  writtenRules,
-} from "./testing/required-checks-world.ts";
+  type GithubWorld,
+  type WorldCall,
+} from "./testing/github-world.ts";
+
+const CHECKS = requiredChecksRule(REQUIRED_CHECKS);
+const OWN = [...rulesetBody().rules, codeScanningRule()];
+const MAIN_PATH = `repos/acme/widgets/rulesets/${String(MAIN_ID)}`;
+
+/** Finished, except that setup's `main` ruleset holds `rules`. */
+function world(rules: RulesetRule[] = OWN, files?: string[]): GithubWorld {
+  const base = finishedWorld();
+  return {
+    ...base,
+    files: files ?? base.files,
+    rulesets: [{ ...mainRuleset("none"), rules }, judgeRuleset()],
+  };
+}
+
+const withoutTitle = finishedWorld().files.filter(
+  (file) => file !== PR_TITLE_WORKFLOW_PATH,
+);
+const withoutBoth = withoutTitle.filter((file) => file !== GATE_WORKFLOW_PATH);
+const other = (rules: RulesetRule[]) => ({
+  ...mainRuleset("none"),
+  id: 9,
+  name: "project",
+  rules,
+});
+
+type Result = Awaited<ReturnType<typeof protect>>;
+
+function items(result: Result): readonly string[] {
+  const verdict = result.outcome.verdict;
+  return verdict.kind === "finished" ? [] : verdict.items;
+}
+
+function writtenRules(result: Result): RulesetRule[] {
+  const puts = result.writes.filter((call) => call.args.includes("PUT"));
+  assert.equal(puts.length, 1, "one PUT applies the entire ruleset addition");
+  assert.equal(puts[0]?.args[3], MAIN_PATH);
+  return (JSON.parse(puts[0].input ?? "null") as { rules: RulesetRule[] })
+    .rules;
+}
+
+/** The read just before the PUT is a fresh read of the same ruleset. */
+function rereadBeforeWrite(result: Result): boolean {
+  const calls = result.gh.calls;
+  const put = calls.findIndex((call) => call.args.includes("PUT"));
+  return calls[put - 1]?.args.join(" ") === `api ${MAIN_PATH}`;
+}
+
+const N8_TITLE =
+  `${PR_TITLE_WORKFLOW_PATH} isn't on the default branch, though the judge ` +
+  `workflow is, so the "${PR_TITLE_CHECK}" check can't be required. Run ` +
+  `${RERUN_INIT} to write it and open a pull request for it: the judge ` +
+  "refuses a change to a workflow, so ask the maintainer to review the " +
+  "pull request and, if they agree, to merge it themselves as a repository " +
+  "admin. Then run setup again.";
 
 void test("setup requires both workflows' checks in its main ruleset, keeping every other rule, with one PUT", async () => {
-  const t = setup();
-  assert.equal((await t.run()).kind, "created");
-  assert.deepEqual(writtenRules(t), [...BASE, CHECKS]);
-  assert.equal(
-    t.gh.calls.filter(
-      (call) => call.args[1] === "repos/acme/widgets/rulesets/42",
-    ).length,
-    2,
-    "one read to plan, and a fresh one just before the write",
-  );
+  const result = await protect(world());
+  assert.deepEqual(writtenRules(result), [...OWN, CHECKS]);
+  assert.ok(rereadBeforeWrite(result));
   for (const path of [GATE_WORKFLOW_PATH, PR_TITLE_WORKFLOW_PATH]) {
     assert.ok(
-      t.gh.calls.some(
+      result.gh.calls.some(
         (call) =>
-          call.args.includes(`repos/acme/widgets/contents/${path}`) &&
-          call.args.includes("--silent"),
+          call.args.includes(
+            `repos/acme/widgets/contents/${path}?ref=5e7a9d0`,
+          ) && call.args.includes("--silent"),
       ),
     );
   }
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
 void test("setup retains project checks, replaces stale contexts and makes their one rule strict", async () => {
   const build = { context: "build", integration_id: 99 };
-  const t = setup({
-    rules: [
-      ...BASE,
+  const result = await protect(
+    world([
+      ...OWN,
       {
         type: "required_status_checks",
         parameters: {
@@ -59,13 +114,12 @@ void test("setup retains project checks, replaces stale contexts and makes their
           project_setting: "kept",
         },
       },
-    ],
-  });
-  await t.run();
+    ]),
+  );
   assert.deepEqual(
-    writtenRules(t),
+    writtenRules(result),
     [
-      ...BASE,
+      ...OWN,
       {
         ...CHECKS,
         parameters: {
@@ -82,150 +136,141 @@ void test("setup retains project checks, replaces stale contexts and makes their
   );
 });
 
-void test("setup requires only the workflow on the default branch and names the other as not landed yet", async () => {
-  const t = setup({ title: missing });
-  const outcome = await t.run();
-  const rule = writtenRules(t).find(
+void test("setup requires only the workflow on the default branch; the other missing while the judge's is there ends non-zero", async () => {
+  const result = await protect(world(OWN, withoutTitle));
+  const rule = writtenRules(result).find(
     (entry) => entry.type === "required_status_checks",
   );
   assert.deepEqual(rule?.parameters?.required_status_checks, [
     { context: GATE_CHECK, integration_id: 15368 },
   ]);
-  assert.match(t.questions[0] ?? "", /the "temple-bar gate" check required/);
-  assert.doesNotMatch(t.questions[0] ?? "", /temple-bar pr-title/);
   assert.match(
-    outcome.message,
-    /temple-bar-pr-title\.yml isn't on the default branch yet/,
+    result.questions[0] ?? "",
+    /the "temple-bar gate" check required/,
   );
-  assert.match(
-    outcome.message,
-    /run `pnpm exec temple-bar init` again to require it\./,
-  );
+  assert.doesNotMatch(result.questions[0] ?? "", /temple-bar pr-title/);
+  assert.deepEqual(items(result), [N8_TITLE]);
 });
 
 void test("a 404 only on stdout is not GitHub's not-found: setup fails rather than wait", async () => {
-  const t = setup({ gate: missing, title: error("HTTP 502", "HTTP 404") });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "not-created");
-  assert.match(
-    outcome.message,
-    /Couldn't read GitHub.*\n.*temple-bar-pr-title\.yml: HTTP 502/,
+  const result = await protect(world(OWN, withoutTitle), {
+    override: (call: WorldCall) =>
+      call.path.endsWith(PR_TITLE_WORKFLOW_PATH)
+        ? { code: 1, stdout: "HTTP 404", stderr: "HTTP 502", notFound: false }
+        : undefined,
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.equal(
+    items(result)[0],
+    "Couldn't read GitHub, so setup didn't require any check that depends " +
+      `on this:\n${PR_TITLE_WORKFLOW_PATH}: HTTP 502\nRun ${RERUN_INIT} ` +
+      "again once GitHub answers.",
   );
 });
 
-void test("setup waits successfully without a question when neither workflow is there", async () => {
-  const t = setup({ gate: missing, title: missing });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "exists");
-  assert.deepEqual(t.questions, []);
-  assert.deepEqual(writes(t), []);
+void test("neither workflow there while the judge's is: no question, no write, and setup ends non-zero naming both", async () => {
+  const result = await protect(world(OWN, withoutBoth));
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+  assert.equal(items(result).length, 2);
   assert.match(
-    outcome.message,
-    /temple-bar-gate\.yml and .*temple-bar-pr-title\.yml aren't on the default branch yet/,
+    items(result)[0] ?? "",
+    /^\.github\/workflows\/temple-bar-gate\.yml isn't on/,
   );
 });
 
 void test("setup creates the main ruleset with both checks and CodeQL when analysed, under one yes", async () => {
-  const t = setup({
-    listed: [],
-    state: "analysed",
-    effective: [],
-    judge: missing,
-  });
-  assert.equal((await t.run()).kind, "created");
-  assert.equal(t.questions.length, 1);
-  const posts = writes(t, "POST");
-  assert.equal(posts.length, 1);
+  const files = finishedWorld().files.filter(
+    (file) => !file.endsWith("temple-bar-judge.yml"),
+  );
+  const result = await protect({ ...world(OWN, files), rulesets: [] });
+  assert.equal(result.questions.length, 1);
+  assert.deepEqual(writeTargets(result), ["POST repos/acme/widgets/rulesets"]);
   const body = rulesetBody();
-  assert.deepEqual(JSON.parse(posts[0]?.input ?? "null"), {
+  assert.deepEqual(JSON.parse(result.writes[0]?.input ?? "null"), {
     ...body,
-    rules: [...body.rules, CODEQL_RULE, CHECKS],
+    rules: [...body.rules, codeScanningRule(), CHECKS],
   });
   assert.match(
-    t.questions[0] ?? "",
+    result.questions[0] ?? "",
     /create the `main` ruleset \(.*CodeQL's results required.*"temple-bar gate" and "temple-bar pr-title" checks required.*up to date with `main`\)/,
   );
-  assert.deepEqual(writes(t), []);
+  assert.equal(result.outcome.verdict.kind, "pending");
 });
 
 void test("setup leaves already required checks alone in its own main ruleset", async () => {
-  const t = setup({ rules: [...BASE, CHECKS] });
-  assert.equal((await t.run()).kind, "exists");
-  assert.deepEqual(writes(t), []);
-  assert.deepEqual(t.questions, []);
+  const result = await protect(world([...OWN, CHECKS]));
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(result.questions, []);
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
-void test("checks required only by the judge's ruleset still get added to setup's main ruleset", async () => {
-  const t = setup({
-    effective: [...judgeRulesetBody().rules, CHECKS, CODEQL_RULE],
-  });
-  await t.run();
-  assert.deepEqual(writtenRules(t), [...BASE, CHECKS]);
+void test("checks required only elsewhere still get added to setup's main ruleset", async () => {
+  const result = await protect({ ...world(), orgRules: [CHECKS] });
+  assert.deepEqual(writtenRules(result), [...OWN, CHECKS]);
 });
 
 void test("a ruleset setup did not create is left alone with manual steps for ready checks only", async () => {
-  const t = setup({ listed: [OTHER, JUDGE], title: missing });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "not-created");
-  assert.match(
-    outcome.message,
-    /isn't one setup created, so setup leaves it alone/,
-  );
-  assert.match(
-    outcome.message,
-    /requires the status check "temple-bar gate" from GitHub Actions/,
-  );
-  assert.match(outcome.message, /requires branches to be up to date/);
-  assert.doesNotMatch(outcome.message, /"temple-bar pr-title"/);
-  assert.match(
-    outcome.message,
-    /temple-bar-pr-title\.yml isn't on the default branch yet/,
-  );
-  assert.deepEqual(writes(t), []);
-  assert.deepEqual(t.questions, []);
+  const result = await protect({
+    ...world(OWN, withoutTitle),
+    rulesets: [other(OWN), judgeRuleset()],
+  });
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(items(result), [
+    N8_TITLE,
+    `${GATE_WORKFLOW_PATH} is on the default branch, but its ruleset isn't ` +
+      "one setup created, so setup leaves it alone. To require the " +
+      '"temple-bar gate" check:\nOn GitHub, under Settings > Rules > ' +
+      "Rulesets, edit the `main` ruleset so that it:\n  - requires the " +
+      'status check "temple-bar gate" from GitHub Actions\n  - requires ' +
+      "branches to be up to date before merging",
+  ]);
 });
 
 void test("setup can accept effective checks in a ruleset it did not create", async () => {
-  const t = setup({ listed: [OTHER, JUDGE], effective: [CODEQL_RULE, CHECKS] });
-  assert.equal((await t.run()).kind, "exists");
-  assert.deepEqual(writes(t), []);
-  assert.deepEqual(t.questions, []);
+  const result = await protect({
+    ...world(),
+    rulesets: [other([...OWN, CHECKS]), judgeRuleset()],
+  });
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(result.questions, []);
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
 void test("a foreign ruleset missing both ready checks gets manual steps and no write", async () => {
-  const t = setup({ listed: [OTHER, JUDGE] });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "not-created");
+  const result = await protect({
+    ...world(),
+    rulesets: [other(OWN), judgeRuleset()],
+  });
+  assert.deepEqual(writeTargets(result), []);
   assert.match(
-    outcome.message,
+    items(result)[0] ?? "",
     /"temple-bar gate" and "temple-bar pr-title" from GitHub Actions/,
   );
-  assert.deepEqual(writes(t), []);
 });
 
 void test("CodeQL and the two checks share one PUT, including failure and manual steps for both", async () => {
-  for (const put of [ok(), error("HTTP 403: forbidden")]) {
-    const t = setup({ state: "analysed", effective: [], put });
-    const outcome = await t.run();
-    assert.deepEqual(writtenRules(t), [...BASE, CODEQL_RULE, CHECKS]);
-    assert.equal(
-      t.gh.calls.filter(
-        (call) => call.args[1] === "repos/acme/widgets/rulesets/42",
-      ).length,
-      2,
-      "one read to plan, and a fresh one just before the write",
-    );
+  for (const put of [ok(), failure("HTTP 403: forbidden")]) {
+    const result = await protect(world(rulesetBody().rules), {
+      override: (call) =>
+        call.method === "PUT" && put.code !== 0 ? put : undefined,
+    });
+    assert.deepEqual(writtenRules(result), [
+      ...rulesetBody().rules,
+      codeScanningRule(),
+      CHECKS,
+    ]);
+    assert.ok(rereadBeforeWrite(result));
     if (put.code === 0) {
-      assert.equal(outcome.kind, "created");
+      assert.equal(result.outcome.verdict.kind, "finished");
     } else {
-      assert.equal(outcome.kind, "not-created");
-      assert.match(outcome.message, /HTTP 403/);
+      assert.equal(result.outcome.verdict.kind, "unfinished");
+      const [failed] = items(result);
+      assert.match(failed ?? "", /HTTP 403/);
+      assert.match(failed ?? "", /requires code scanning results from CodeQL/);
       assert.match(
-        outcome.message,
-        /requires code scanning results from CodeQL/,
-      );
-      assert.match(
-        outcome.message,
+        failed ?? "",
         /requires the status checks "temple-bar gate" and "temple-bar pr-title"/,
       );
     }
@@ -233,68 +278,78 @@ void test("CodeQL and the two checks share one PUT, including failure and manual
 });
 
 void test("an unreadable workflow is a setup failure, never a waiting success or a requirement for that check", async () => {
-  const t = setup({
-    gate: error("gh: server error (HTTP 500)"),
-    title: missing,
+  const result = await protect(world(OWN, withoutTitle), {
+    override: (call) =>
+      call.path.endsWith(GATE_WORKFLOW_PATH)
+        ? failure("gh: server error (HTTP 500)")
+        : undefined,
   });
-  const outcome = await t.run();
+  assert.equal(result.outcome.verdict.kind, "unfinished");
   assert.equal(
-    outcome.kind,
-    "not-created",
-    "an unreadable workflow must make setup fail",
+    items(result)[0],
+    "Couldn't read GitHub, so setup didn't require any check that depends " +
+      `on this:\n${GATE_WORKFLOW_PATH}: gh: server error (HTTP 500)\nRun ` +
+      `${RERUN_INIT} again once GitHub answers.`,
   );
-  assert.match(
-    outcome.message,
-    /Couldn't read GitHub, so setup didn't require any check that depends on this:\n.*temple-bar-gate\.yml: gh: server error \(HTTP 500\)/,
-  );
-  assert.match(outcome.message, /HTTP 500/);
-  assert.match(outcome.message, /again once GitHub answers/);
-  assert.deepEqual(writes(t), []);
+  assert.deepEqual(writeTargets(result), []);
 });
 
 void test("unreadable or malformed own and effective rules are setup failures, not empty rules", async () => {
-  for (const listed of [
-    [MAIN, JUDGE],
-    [OTHER, JUDGE],
-  ]) {
-    for (const unreadableRules of [
-      error("gh: server error (HTTP 500)"),
+  for (const id of [MAIN_ID, 9]) {
+    for (const answer of [
+      failure("gh: server error (HTTP 500)"),
       ok({}),
       { ...ok(), stdout: "<html>" },
     ]) {
-      const t = setup({ listed, unreadableRules });
-      const outcome = await t.run();
-      assert.equal(outcome.kind, "not-created");
-      assert.match(outcome.message, /Couldn't read GitHub/);
-      assert.deepEqual(writes(t), []);
+      const base = world();
+      const rulesets =
+        id === MAIN_ID ? base.rulesets : [other(OWN), judgeRuleset()];
+      const result = await protect(
+        { ...base, rulesets },
+        {
+          override: (call) =>
+            call.method === "GET" &&
+            (call.path.endsWith(`/rulesets/${String(id)}`) ||
+              call.path.includes("/rules/branches/"))
+              ? answer
+              : undefined,
+        },
+      );
+      assert.equal(result.outcome.verdict.kind, "unfinished");
+      assert.match(items(result)[0] ?? "", /^Couldn't read/);
+      assert.deepEqual(writeTargets(result), []);
     }
   }
 });
 
-void test("declining or having no terminal still names only ready checks in the manual steps and notes the rest", async () => {
+void test("declining or having no terminal still names only ready checks in the manual steps, and ends non-zero", async () => {
   for (const answer of ["no", "no-terminal"] as const) {
-    const t = setup({ title: missing, answer });
-    const outcome = await t.run();
-    assert.equal(outcome.kind, answer === "no" ? "declined" : "not-created");
-    assert.match(
-      outcome.message,
-      /requires the status check "temple-bar gate"/,
+    const result = await protect(world(OWN, withoutTitle), { answer });
+    const declined = items(result).find((item) =>
+      item.includes("nothing was changed"),
     );
-    assert.doesNotMatch(outcome.message, /"temple-bar pr-title"/);
-    assert.match(
-      outcome.message,
-      /temple-bar-pr-title\.yml isn't on the default branch yet/,
-    );
-    assert.deepEqual(writes(t), []);
+    assert.match(declined ?? "", /requires the status check "temple-bar gate"/);
+    assert.doesNotMatch(declined ?? "", /"temple-bar pr-title"/);
+    assert.ok(items(result).includes(N8_TITLE));
+    assert.deepEqual(writeTargets(result), []);
   }
 });
 
 void test("setup's main ruleset not active: checks listed there don't count, and setup says to activate it", async () => {
-  const t = setup({ rules: [...BASE, CHECKS], enforcement: "evaluate" });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /enforcement is "evaluate".*Set it to active/s);
-  assert.deepEqual(writes(t), []);
+  const base = world([...OWN, CHECKS]);
+  const [main, judge] = base.rulesets;
+  assert.ok(main !== undefined && judge !== undefined);
+  const result = await protect({
+    ...base,
+    rulesets: [{ ...main, enforcement: "evaluate" }, judge],
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.ok(
+    items(result).some((item) =>
+      /enforcement is "evaluate".*Set it to active/s.test(item),
+    ),
+  );
+  assert.deepEqual(writeTargets(result), []);
 });
 
 void test("a strict rule with the wrong integration id in setup's ruleset doesn't count as required", async () => {
@@ -308,14 +363,17 @@ void test("a strict rule with the wrong integration id in setup's ruleset doesn'
       ],
     },
   };
-  const t = setup({ rules: [...BASE, wrongApp] });
-  await t.run();
-  assert.deepEqual(writtenRules(t), [...BASE, CHECKS]);
+  const result = await protect(world([...OWN, wrongApp]));
+  assert.deepEqual(writtenRules(result), [...OWN, CHECKS]);
 });
 
 void test("the write reads the ruleset again, keeping an edit made while the question was open", async () => {
-  const edited = [...BASE, { type: "non_fast_forward" }];
-  const t = setup({ rulesLater: edited });
-  await t.run();
-  assert.deepEqual(writtenRules(t), [...edited, CHECKS]);
+  const edited = [...OWN, { type: "non_fast_forward" }];
+  const result = await protect(world(), {
+    onQuestion: (live) => {
+      const main = live.rulesets.find((entry) => entry.id === MAIN_ID);
+      if (main !== undefined) main.rules = edited;
+    },
+  });
+  assert.deepEqual(writtenRules(result), [...edited, CHECKS]);
 });

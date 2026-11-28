@@ -1,0 +1,376 @@
+// One read of everything setup's protection depends on. A run takes it
+// twice with this one function: the planning read decides what to offer,
+// and the verification read, taken after the question and every change, is
+// the only source of the verdict (protection-verdict.ts). Nothing read
+// before the question decides "finished" or "pending".
+//
+// A read that fails, or answers in a shape setup doesn't know, is never
+// taken as empty: its item goes on the list and whatever depends on it is
+// left unknown. Only the named "not found" answers and an empty repository
+// mean absent. The branch's files are read at one commit, so the tree and
+// the workflow reads describe the same thing.
+
+import type { Context } from "../context.ts";
+import {
+  isEffectiveRuleList,
+  type EffectiveRule,
+} from "../gate/ruleset-compare.ts";
+import { JUDGE_WORKFLOW_PATH } from "../judge/workflow.ts";
+import {
+  readAnalyses,
+  readCodeQlRuns,
+  type Analysis,
+  type CodeQlRuns,
+} from "./codeql-analyses.ts";
+import {
+  detectLanguages,
+  isEmptyRepository,
+  readBranchFiles,
+  readLanguageList,
+  type MainLanguages,
+} from "./codeql-languages.ts";
+import { readDefaultSetup, type DefaultSetup } from "./code-scanning.ts";
+import {
+  listingUnreadable,
+  listRulesets,
+  mainRulesetId,
+  type RulesetSummary,
+} from "./github-ruleset.ts";
+import { readBypassList, type BypassList } from "./judge-bypass.ts";
+import { judgeUnreadable, JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import {
+  couldntRead,
+  repoPath,
+  unexpectedReply,
+  type Item,
+  type Read,
+} from "./protection-items.ts";
+import { readSquashDefaults, type SquashDefaults } from "./repo-settings.ts";
+import {
+  REQUIRED_CHECKS,
+  unreadableChecks,
+  workflowOnDefaultBranch,
+  type WorkflowRead,
+} from "./required-checks.ts";
+import type { GithubOrigin } from "./requirements.ts";
+import { field, readJson, readRuleset } from "./ruleset-update.ts";
+
+export interface RepositoryFacts {
+  readonly private: boolean;
+  readonly defaultBranch: string;
+  /** GitHub says the signed-in user administers the repository. */
+  readonly admin: boolean;
+}
+
+export interface ProtectionState {
+  /** Every read that failed, as the verdict lists it. */
+  readonly items: readonly Item[];
+  readonly listing: readonly RulesetSummary[];
+  readonly repository?: RepositoryFacts | undefined;
+  readonly squash: SquashDefaults;
+  /** The judge, gate and title workflows at the tip, by path: undefined
+   * when the tip couldn't be read. */
+  readonly workflows?: Readonly<Record<string, WorkflowRead>> | undefined;
+  readonly languages?: MainLanguages | undefined;
+  readonly defaultSetup?: DefaultSetup | undefined;
+  readonly analyses?: readonly Analysis[] | undefined;
+  readonly runs?: CodeQlRuns | undefined;
+  /** The judge's ruleset's id and bypass list, when it is listed and
+   * could be read. */
+  readonly judge?:
+    { readonly id: number; readonly bypass: BypassList } | undefined;
+  /** Setup's own `main` ruleset, when it is listed and could be read. */
+  readonly mainRuleset?:
+    | {
+        readonly id: number;
+        readonly rules: readonly EffectiveRule[];
+        readonly enforcement: unknown;
+      }
+    | undefined;
+  readonly effective?: readonly EffectiveRule[] | undefined;
+}
+
+export type StateRead =
+  | { readonly ok: true; readonly state: ProtectionState }
+  | { readonly ok: false; readonly item: Item };
+
+const PAGE = 100;
+
+/** The default branch's tip, or "empty" for a repository with no commits. */
+async function readTip(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  branch: string,
+): Promise<Read<string>> {
+  const what = "the default branch's tip";
+  const path = `${repoPath(origin)}/git/ref/heads/${encodeURIComponent(branch)}`;
+  const read = await readJson(ctx, repoRoot, path);
+  if (!read.ok) {
+    return isEmptyRepository(read.error)
+      ? { ok: true, value: "" }
+      : { ok: false, item: { row: "N1", text: couldntRead(what, read.error) } };
+  }
+  const sha = field(field(read.value, "object"), "sha");
+  return typeof sha === "string" && sha !== ""
+    ? { ok: true, value: sha }
+    : {
+        ok: false,
+        item: { row: "N2", text: couldntRead(what, unexpectedReply(path)) },
+      };
+}
+
+async function readRepository(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+): Promise<Read<RepositoryFacts>> {
+  const path = repoPath(origin);
+  const read = await readJson(ctx, repoRoot, path);
+  if (!read.ok) {
+    return {
+      ok: false,
+      item: { row: "N1", text: couldntRead("the repository", read.error) },
+    };
+  }
+  const isPrivate = field(read.value, "private");
+  const branch = field(read.value, "default_branch");
+  const admin = field(field(read.value, "permissions"), "admin");
+  return typeof isPrivate === "boolean" && typeof branch === "string"
+    ? {
+        ok: true,
+        value: {
+          private: isPrivate,
+          defaultBranch: branch,
+          admin: admin === true,
+        },
+      }
+    : {
+        ok: false,
+        item: {
+          row: "N2",
+          text: couldntRead("the repository", unexpectedReply(path)),
+        },
+      };
+}
+
+async function readEffectiveRules(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  branch: string,
+): Promise<Read<EffectiveRule[]>> {
+  const what = "the rules on the default branch";
+  const path = `${repoPath(origin)}/rules/branches/${encodeURIComponent(branch)}?per_page=${String(PAGE)}`;
+  const read = await readJson(ctx, repoRoot, path);
+  if (!read.ok) {
+    return {
+      ok: false,
+      item: { row: "N1", text: couldntRead(what, read.error) },
+    };
+  }
+  if (!isEffectiveRuleList(read.value)) {
+    return {
+      ok: false,
+      item: { row: "N2", text: couldntRead(what, unexpectedReply(path)) },
+    };
+  }
+  return read.value.length >= PAGE
+    ? {
+        ok: false,
+        item: {
+          row: "N19",
+          text: couldntRead(
+            what,
+            `GitHub listed ${String(PAGE)} rules, the most one read returns, so the list may be incomplete`,
+          ),
+        },
+      }
+    : { ok: true, value: read.value };
+}
+
+const WORKFLOWS = [JUDGE_WORKFLOW_PATH, ...REQUIRED_CHECKS.map((c) => c.path)];
+
+/** The three workflows at `sha`; all absent in an empty repository. */
+async function readWorkflows(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  sha: string,
+  items: Item[],
+): Promise<Record<string, WorkflowRead>> {
+  const reads: Record<string, WorkflowRead> = {};
+  for (const path of WORKFLOWS) {
+    reads[path] =
+      sha === ""
+        ? { kind: "missing" }
+        : await workflowOnDefaultBranch(ctx, repoRoot, origin, path, sha);
+  }
+  const judge = reads[JUDGE_WORKFLOW_PATH];
+  if (judge?.kind === "unreadable") {
+    items.push({ row: "N1", text: judgeUnreadable(judge.reason) });
+  }
+  const checks = REQUIRED_CHECKS.flatMap((check) => {
+    const read = reads[check.path];
+    return read?.kind === "unreadable" ? [`${check.path}: ${read.reason}`] : [];
+  });
+  if (checks.length > 0) {
+    items.push({ row: "N1", text: unreadableChecks(checks) });
+  }
+  return reads;
+}
+
+/** Keeps a read's value, or records its item and gives undefined. */
+function kept<T>(read: Read<T>, items: Item[]): T | undefined {
+  if (read.ok) {
+    return read.value;
+  }
+  items.push(read.item);
+  return undefined;
+}
+
+/** The branch's languages, known only when every read they rest on
+ * worked: a guess from part of them could miss a language. */
+async function readLanguages(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  sha: string,
+  workflows: Readonly<Record<string, WorkflowRead>>,
+  items: Item[],
+): Promise<MainLanguages | undefined> {
+  const list = kept(await readLanguageList(ctx, repoRoot, origin), items);
+  const files =
+    sha === ""
+      ? { paths: [], truncated: false }
+      : kept(await readBranchFiles(ctx, repoRoot, origin, sha), items);
+  const reads = Object.values(workflows);
+  if (
+    list === undefined ||
+    files === undefined ||
+    reads.some((read) => read.kind === "unreadable")
+  ) {
+    return undefined;
+  }
+  return detectLanguages({
+    workflowPresent: reads.some((read) => read.kind === "present"),
+    languages: list,
+    files,
+  });
+}
+
+export async function readProtectionState(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+): Promise<StateRead> {
+  const listing = await listRulesets(
+    ctx,
+    repoRoot,
+    `${repoPath(origin)}/rulesets`,
+  );
+  // Without the listing, setup can't tell what exists, so it asks nothing
+  // and changes nothing.
+  if (!listing.ok) {
+    return {
+      ok: false,
+      item: { row: "N1", text: listingUnreadable(listing.error) },
+    };
+  }
+  const items: Item[] = [];
+  const repository = kept(await readRepository(ctx, repoRoot, origin), items);
+  const squash = await readSquashDefaults(ctx, repoRoot, origin);
+  if (squash.kind === "unreadable") {
+    items.push({ row: "N15", text: squash.message });
+  }
+  const branch = repository?.defaultBranch;
+  const onBranch =
+    branch === undefined
+      ? {}
+      : await readBranch(ctx, repoRoot, origin, branch, items);
+  return {
+    ok: true,
+    state: {
+      items,
+      listing: listing.rulesets,
+      repository,
+      squash,
+      ...onBranch,
+      ...(await readRulesets(ctx, repoRoot, origin, listing.rulesets, items)),
+    },
+  };
+}
+
+/** Everything read from the default branch, once its name is known. */
+async function readBranch(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  branch: string,
+  items: Item[],
+): Promise<Partial<ProtectionState>> {
+  const sha = kept(await readTip(ctx, repoRoot, origin, branch), items);
+  const workflows =
+    sha === undefined
+      ? undefined
+      : await readWorkflows(ctx, repoRoot, origin, sha, items);
+  const languages =
+    sha === undefined || workflows === undefined
+      ? undefined
+      : await readLanguages(ctx, repoRoot, origin, sha, workflows, items);
+  return {
+    workflows,
+    languages,
+    defaultSetup: kept(await readDefaultSetup(ctx, repoRoot, origin), items),
+    analyses: kept(await readAnalyses(ctx, repoRoot, origin, branch), items),
+    runs: kept(await readCodeQlRuns(ctx, repoRoot, origin, branch), items),
+    effective: kept(
+      await readEffectiveRules(ctx, repoRoot, origin, branch),
+      items,
+    ),
+  };
+}
+
+/** The judge's ruleset and setup's own, each when listed. */
+async function readRulesets(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  listing: readonly RulesetSummary[],
+  items: Item[],
+): Promise<Pick<ProtectionState, "judge" | "mainRuleset">> {
+  const found: {
+    -readonly [K in "judge" | "mainRuleset"]?: ProtectionState[K];
+  } = {};
+  const judge = listing.find((entry) => entry.name === JUDGE_RULESET_NAME);
+  if (judge !== undefined && typeof judge.id !== "number") {
+    const listPath = `${repoPath(origin)}/rulesets`;
+    items.push({
+      row: "N2",
+      text: couldntRead("the judge's ruleset", unexpectedReply(listPath)),
+    });
+  } else if (judge !== undefined && typeof judge.id === "number") {
+    const bypass = kept(
+      await readBypassList(ctx, repoRoot, origin, judge.id),
+      items,
+    );
+    found.judge = bypass === undefined ? undefined : { id: judge.id, bypass };
+  }
+  const mainId = mainRulesetId(listing);
+  if (mainId !== undefined) {
+    const read = await readRuleset(ctx, repoRoot, origin, mainId);
+    if (read.ok) {
+      found.mainRuleset = {
+        id: mainId,
+        rules: read.rules,
+        enforcement: read.enforcement,
+      };
+    } else {
+      items.push({
+        row: "N1",
+        text: couldntRead("setup's `main` ruleset", read.error),
+      });
+    }
+  }
+  return found;
+}

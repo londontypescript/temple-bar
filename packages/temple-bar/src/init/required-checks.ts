@@ -6,15 +6,9 @@ import type { Context } from "../context.ts";
 import { GITHUB_ACTIONS_APP_ID } from "../judge/workflow.ts";
 import { withCodeQl } from "./code-scanning.ts";
 import type { RulesetRule } from "./github-ruleset.ts";
+import { ghError, repoPath } from "./protection-items.ts";
 import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
-import {
-  field,
-  readJson,
-  readRuleset,
-  rulesFrom,
-  updateRuleset,
-  type RulesetRead,
-} from "./ruleset-update.ts";
+import { field, updateRuleset } from "./ruleset-update.ts";
 import {
   GATE_CHECK,
   GATE_WORKFLOW_PATH,
@@ -33,7 +27,7 @@ export const REQUIRED_CHECKS = [
   },
 ] as const;
 
-type RequiredCheck = (typeof REQUIRED_CHECKS)[number];
+export type RequiredCheck = (typeof REQUIRED_CHECKS)[number];
 
 /** The checks by name: `the "temple-bar gate" check`, or both. */
 function named(checks: readonly RequiredCheck[]): string {
@@ -148,19 +142,21 @@ export type WorkflowRead =
   | { readonly kind: "present" | "missing" }
   | { readonly kind: "unreadable"; readonly reason: string };
 
-/** Whether a workflow file is on the default branch. Only GitHub's "not
- * found" means it hasn't arrived yet; any other failure (a server error, a
+/** Whether a workflow file is on the default branch at commit `ref`, so
+ * every file setup reads describes one commit. Only GitHub's "not found"
+ * means it hasn't arrived yet; any other failure (a server error, a
  * refusal, no answer) leaves it unknown, and callers fail on that. */
 export async function workflowOnDefaultBranch(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
   path: string,
+  ref: string,
 ): Promise<WorkflowRead> {
   const result = await ctx.gh.run(
     [
       "api",
-      `repos/${origin.owner}/${origin.repo}/contents/${path}`,
+      `${repoPath(origin)}/contents/${path}?ref=${encodeURIComponent(ref)}`,
       "--silent",
     ],
     repoRoot,
@@ -171,26 +167,10 @@ export async function workflowOnDefaultBranch(
   // `--silent` keeps the body off stdout; gh reports the status on stderr.
   return /\bHTTP 404\b/.test(result.stderr)
     ? { kind: "missing" }
-    : { kind: "unreadable", reason: (result.stderr || result.stdout).trim() };
+    : { kind: "unreadable", reason: ghError(result) };
 }
 
-/** Names the workflows by file, so a check that isn't ready is never named
- * as one to require. */
-function waitingNote(waiting: readonly RequiredCheck[]): string {
-  if (waiting.length === 0) {
-    return "";
-  }
-  const one = waiting.length === 1;
-  return (
-    `${waiting.map((check) => check.path).join(" and ")} ${one ? "isn't" : "aren't"} ` +
-    `on the default branch yet, so ${one ? "its check isn't" : "their checks aren't"} ` +
-    "required: requiring a check that never runs would block every pull " +
-    `request. Once setup's pull request is merged, run ${RERUN_INIT} again ` +
-    `to require ${one ? "it" : "them"}.`
-  );
-}
-
-function unreadableChecks(reasons: readonly string[]): string {
+export function unreadableChecks(reasons: readonly string[]): string {
   return (
     "Couldn't read GitHub, so setup didn't require any check that depends " +
     `on this:\n${reasons.join("\n")}\nRun ${RERUN_INIT} again once GitHub answers.`
@@ -200,7 +180,7 @@ function unreadableChecks(reasons: readonly string[]): string {
 /** Setup's own `main` ruleset, switched off or only evaluating: it enforces
  * nothing, so checks listed in it don't count, and adding them wouldn't
  * either. The gate's branch ruleset check fails on this too. */
-function notActive(enforcement: unknown): string {
+export function notActive(enforcement: unknown): string {
   return (
     `The \`main\` ruleset's enforcement is ${JSON.stringify(enforcement)}, so it ` +
     "enforces nothing and setup didn't require the gate and title checks in " +
@@ -209,90 +189,20 @@ function notActive(enforcement: unknown): string {
   );
 }
 
-export interface RequiredChecksPlan {
-  readonly checks: readonly RequiredCheck[];
-  readonly note: string;
-  readonly problem: string;
-}
-
-/** Look in setup's ruleset itself when it exists. A bypassable rule in
- * another ruleset does not replace requiring the check here. */
-export async function planRequiredChecks(
-  ctx: Context,
-  repoRoot: string,
-  origin: GithubOrigin,
-  needMain: boolean,
-  mainId: number | undefined,
-): Promise<RequiredChecksPlan> {
-  let current: RulesetRead | undefined;
-  if (mainId !== undefined) {
-    current = await readRuleset(ctx, repoRoot, origin, mainId);
-  } else if (!needMain) {
-    const repoPath = `repos/${origin.owner}/${origin.repo}`;
-    const repo = await readJson(ctx, repoRoot, repoPath);
-    const branch = repo.ok ? field(repo.value, "default_branch") : undefined;
-    if (!repo.ok || typeof branch !== "string") {
-      current = {
-        ok: false,
-        error: repo.ok ? "unexpected repository reply" : repo.error,
-      };
-    } else {
-      const read = await readJson(
-        ctx,
-        repoRoot,
-        `${repoPath}/rules/branches/${encodeURIComponent(branch)}`,
-      );
-      const rules = read.ok ? rulesFrom(read.value) : undefined;
-      current =
-        rules === undefined
-          ? {
-              ok: false,
-              error: read.ok ? "unexpected rules reply" : read.error,
-            }
-          : { ok: true, rules };
-    }
-  }
-  const checks: RequiredCheck[] = [];
-  const waiting: RequiredCheck[] = [];
-  const errors: string[] = [];
-  // Setup's own ruleset, read directly, says whether it is active.
-  // Effective rules need no such check: they hold only active rulesets.
-  if (
-    mainId !== undefined &&
-    current?.ok === true &&
-    current.enforcement !== "active"
-  ) {
-    return { checks, note: "", problem: notActive(current.enforcement) };
-  }
-  for (const check of REQUIRED_CHECKS) {
-    if (
-      current?.ok === true &&
-      contextIsRequired(current.rules, check.context)
-    ) {
-      continue;
-    }
-    const workflow = await workflowOnDefaultBranch(
-      ctx,
-      repoRoot,
-      origin,
-      check.path,
-    );
-    if (workflow.kind === "missing") {
-      waiting.push(check);
-    } else if (workflow.kind === "unreadable") {
-      errors.push(`${check.path}: ${workflow.reason}`);
-    } else if (current?.ok !== false) {
-      checks.push(check);
-    }
-  }
-  if (current?.ok === false) {
-    errors.push(current.error);
-  }
-  return {
-    checks,
-    note: waitingNote(waiting),
-    problem: errors.length === 0 ? "" : unreadableChecks(errors),
-  };
+/** Pure: the checks whose workflows are on the default branch and which
+ * `current` doesn't require yet. `current` is setup's own ruleset's rules
+ * when it exists, else the effective rules: a bypassable rule in another
+ * ruleset doesn't replace requiring the check in setup's. A workflow whose
+ * read failed is left out; its read's own message says why. */
+export function readyChecks(
+  current: readonly RulesetRule[],
+  workflows: (path: string) => WorkflowRead | undefined,
+): RequiredCheck[] {
+  return REQUIRED_CHECKS.filter(
+    (check) =>
+      !contextIsRequired(current, check.context) &&
+      workflows(check.path)?.kind === "present",
+  );
 }
 
 /** The two offers share one write when CodeQL is also being required. */
@@ -301,13 +211,13 @@ export async function addRequiredChecks(
   repoRoot: string,
   origin: GithubOrigin,
   mainId: number,
-  plan: RequiredChecksPlan,
+  checks: readonly RequiredCheck[],
   codeQl: boolean,
 ): Promise<{ ok: boolean; message: string }> {
   const result = await updateRuleset(ctx, repoRoot, origin, mainId, (rules) =>
-    withRequiredChecks(codeQl ? withCodeQl(rules) : rules, plan.checks),
+    withRequiredChecks(codeQl ? withCodeQl(rules) : rules, checks),
   );
-  const names = `${codeQl ? "CodeQL's results and " : ""}${named(plan.checks)}`;
+  const names = `${codeQl ? "CodeQL's results and " : ""}${named(checks)}`;
   return result.ok
     ? { ok: true, message: `Required ${names} in the \`main\` ruleset.` }
     : {

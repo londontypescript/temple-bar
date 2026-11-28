@@ -1,0 +1,227 @@
+// The verdict's finished and pending rows, through the stateful fake: the
+// only states setup ends 0 in are finished, the judge workflow not on the
+// default branch yet (P1, P1b), and CodeQL not having analysed yet (P2a to
+// P2c). Each test asserts the row's exact item and the writes.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { JUDGE_WORKFLOW_PATH } from "../judge/workflow.ts";
+import { NOTHING_TO_SCAN } from "./codeql-verdict.ts";
+import { finishedLine } from "./protection-verdict.ts";
+import { RERUN_INIT } from "./requirements.ts";
+import {
+  afterSetupMergeWorld,
+  afterTsMergeWorld,
+  analysis,
+  finishedWorld,
+  MAIN_ID,
+  newOrgRepoWorld,
+  protect,
+  run,
+  RUN_URL,
+  TS_ALIASES,
+  writeTargets,
+} from "./testing/github-world-presets.ts";
+import { ok } from "./testing/github-world.ts";
+
+const P1_ALL =
+  `The judge workflow (${JUDGE_WORKFLOW_PATH}) isn't on the default branch ` +
+  'yet, so the judge\'s check, the "temple-bar gate" check and the ' +
+  '"temple-bar pr-title" check aren\'t required yet: requiring a check ' +
+  "that never runs would block every pull request. Merge setup's pull " +
+  `request, then run ${RERUN_INIT} again.`;
+
+void test("F0: a finished world reads finished, asks nothing and writes nothing", async () => {
+  const result = await protect(finishedWorld());
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "finished",
+    languages: ["actions", "javascript-typescript"],
+  });
+  assert.equal(
+    finishedLine(["actions", "javascript-typescript"]),
+    "GitHub protection is finished: the rules GitHub enforces on the " +
+      "default branch pass the gate's checks, and CodeQL has analysed it " +
+      "for actions and javascript-typescript.",
+  );
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+});
+
+void test("F0 (a): the rule enforced and CodeQL configured, but no analysis, isn't finished (phase P's finding)", async () => {
+  const world = { ...finishedWorld(), analyses: [], runs: [] };
+  const result = await protect(world);
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+});
+
+void test("F0 (b): a ruleset POST GitHub accepted but didn't apply is never finished", async () => {
+  const world = { ...finishedWorld(), rulesets: [] };
+  const result = await protect(world, {
+    override: (call) => (call.method === "POST" ? ok({ id: 1 }) : undefined),
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.ok(writeTargets(result).includes("POST repos/acme/widgets/rulesets"));
+});
+
+void test("F0 (b): CodeQL turned off while the question was open is never finished", async () => {
+  const world = {
+    ...finishedWorld(),
+    squash: { title: "COMMIT_OR_PR_TITLE", message: "COMMIT_MESSAGES" },
+  };
+  const result = await protect(world, {
+    onQuestion: (live) => {
+      live.defaultSetup = { state: "not-configured", languages: [] };
+    },
+  });
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "unfinished",
+    items: ["CodeQL code scanning is off."],
+  });
+});
+
+void test("P1 and P1b: a new organisation repository gets the `main` ruleset and squash defaults, CodeQL left alone, and ends pending", async () => {
+  const result = await protect(newOrgRepoWorld());
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [P1_ALL, NOTHING_TO_SCAN],
+  });
+  assert.deepEqual(writeTargets(result), [
+    "POST repos/acme/widgets/rulesets",
+    "PATCH repos/acme/widgets",
+  ]);
+  assert.ok(
+    !writeTargets(result).some((target) => target.includes("default-setup")),
+    "no PATCH with no languages",
+  );
+});
+
+void test("P1: a gate check already required isn't listed as waiting", async () => {
+  const world = afterTsMergeWorld();
+  world.orgRules = [
+    {
+      type: "required_status_checks",
+      parameters: {
+        strict_required_status_checks_policy: true,
+        required_status_checks: [
+          { context: "temple-bar gate", integration_id: 15368 },
+        ],
+      },
+    },
+  ];
+  const result = await protect(world);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [
+      `The judge workflow (${JUDGE_WORKFLOW_PATH}) isn't on the default ` +
+        'branch yet, so the judge\'s check and the "temple-bar pr-title" ' +
+        "check aren't required yet: requiring a check that never runs would " +
+        "block every pull request. Merge setup's pull request, then run " +
+        `${RERUN_INIT} again.`,
+    ],
+  });
+});
+
+void test("P2a: setup turns CodeQL on for the branch's languages, and the reply's run makes it pending", async () => {
+  const world = {
+    ...afterSetupMergeWorld(),
+    defaultSetup: { state: "not-configured", languages: [] },
+    analyses: [],
+    runs: [],
+    codeQlWorkflowId: undefined,
+    patchRunId: 77,
+    rulesets: [],
+  };
+  const result = await protect(world);
+  const verdict = result.outcome.verdict;
+  assert.equal(verdict.kind, "pending");
+  assert.deepEqual("items" in verdict ? verdict.items : [], [
+    "CodeQL hasn't analysed the default branch yet: setup has just turned " +
+      "it on for actions and javascript-typescript. Once that analysis has " +
+      "finished (the CodeQL run in the repository's Actions tab), run " +
+      `${RERUN_INIT} again.`,
+  ]);
+  const patch = result.writes.find((call) =>
+    String(call.args[3]).endsWith("/code-scanning/default-setup"),
+  );
+  assert.deepEqual(JSON.parse(patch?.input ?? "null"), {
+    state: "configured",
+    languages: ["actions", "javascript-typescript"],
+  });
+});
+
+void test("P2a: `actions` added beside GitHub's own aliases, sent back unchanged", async () => {
+  const world = {
+    ...afterSetupMergeWorld(),
+    rulesets: [],
+    analyses: [analysis("javascript-typescript")],
+  };
+  const result = await protect(world);
+  const patch = result.writes.find((call) =>
+    String(call.args[3]).endsWith("/code-scanning/default-setup"),
+  );
+  assert.deepEqual(JSON.parse(patch?.input ?? "null"), {
+    state: "configured",
+    languages: [...TS_ALIASES, "actions"],
+  });
+  const verdict = result.outcome.verdict;
+  assert.equal(verdict.kind, "pending");
+  assert.deepEqual("items" in verdict ? verdict.items : [], [
+    "CodeQL hasn't analysed the default branch yet: setup has just added " +
+      "actions to the languages it scans. Once that analysis has finished " +
+      "(the CodeQL run in the repository's Actions tab), run " +
+      `${RERUN_INIT} again.`,
+  ]);
+  assert.equal(result.world.rulesets.length, 2, "both rulesets created");
+});
+
+void test("P2b: a covered language with no analysis and a run under way is pending, naming the run", async () => {
+  const world = {
+    ...finishedWorld(),
+    analyses: [analysis("javascript-typescript")],
+    runs: [run(1), run(2, "in_progress", null, "2026-11-21T09:00:00Z")],
+  };
+  const result = await protect(world);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [
+      "CodeQL hasn't analysed the default branch for actions yet, and its " +
+        `run is under way: ${RUN_URL}2. Once it has finished, run ` +
+        `${RERUN_INIT} again.`,
+    ],
+  });
+  assert.deepEqual(writeTargets(result), []);
+});
+
+void test("P2c: a language not covered while a run is under way: no PATCH, pending", async () => {
+  const world = {
+    ...afterSetupMergeWorld(),
+    rulesets: [],
+    runs: [run(1), run(2, "queued", null, "2026-11-21T09:00:00Z")],
+  };
+  const result = await protect(world);
+  assert.ok(
+    !writeTargets(result).some((target) => target.includes("default-setup")),
+    "no PATCH while a run is under way",
+  );
+  const verdict = result.outcome.verdict;
+  assert.equal(verdict.kind, "pending");
+  assert.deepEqual("items" in verdict ? verdict.items : [], [
+    `CodeQL doesn't scan actions yet, but a CodeQL run is under way ` +
+      `(${RUN_URL}2) and GitHub may be setting its languages itself, so ` +
+      `setup left them alone. Once the run has finished, run ${RERUN_INIT} ` +
+      "again: it offers to add any that are still missing.",
+  ]);
+});
+
+void test("two exit-0 states at once stay pending, with both items", async () => {
+  const world = {
+    ...afterTsMergeWorld(),
+    analyses: [],
+    runs: [run(2, "in_progress", null, "2026-11-21T09:00:00Z")],
+  };
+  const result = await protect(world);
+  const verdict = result.outcome.verdict;
+  assert.equal(verdict.kind, "pending");
+  assert.equal("items" in verdict ? verdict.items.length : 0, 2);
+  assert.equal(result.world.rulesets[0]?.id, MAIN_ID);
+});

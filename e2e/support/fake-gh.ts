@@ -11,42 +11,65 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-// Answers as a signed-in `gh` for an organisation's public repo whose `main` ruleset already
-// exists and whose squash merge defaults are already setup's, with none of setup's workflows on the default branch yet, with CodeQL on but not yet through its first analysis of the
-// default branch (GitHub answers 404 for no analyses). Node resolves the first argument to an absolute path (it takes it
-// for a script), so only its basename is the subcommand.
+// Answers as a signed-in `gh` for a new organisation repository after
+// setup's first run: public, holding only a README, with setup's `main`
+// ruleset (the rules GitHub enforces are its rules) and squash merge
+// defaults already in place, none of setup's workflows on the default
+// branch yet, and CodeQL's default setup configured with no languages and
+// never run, as phase P found GitHub starts a new organisation repository.
+// The upgrade tests run older published versions through it first, so it
+// also answers the paths they read (no query, no `ref`). Node resolves the
+// first argument to an absolute path (it takes it for a script), so only
+// its basename is the subcommand.
+const MAIN_RULES = JSON.stringify([
+  { type: "deletion" },
+  { type: "non_fast_forward" },
+  {
+    type: "pull_request",
+    parameters: {
+      required_approving_review_count: 0,
+      dismiss_stale_reviews_on_push: false,
+      require_code_owner_review: false,
+      require_last_push_approval: false,
+      required_review_thread_resolution: false,
+      allowed_merge_methods: ["squash"],
+    },
+  },
+  { type: "required_linear_history" },
+  { type: "required_signatures" },
+]);
+
 const PRELOAD = `"use strict";
 const path = require("node:path");
 if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
   const args = [path.basename(process.argv[1] || ""), ...process.argv.slice(2)];
+  const repo = "repos/acme/widgets";
+  const sha = "c0ffee1";
+  const answers = {
+    [repo]: {"private":false,"visibility":"public","default_branch":"main","owner":{"login":"acme","type":"Organization"},"permissions":{"admin":true},"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY"},
+    [repo + "/rulesets?per_page=100"]: [{"id":1,"target":"branch","name":"main: pull requests only","enforcement":"active"}],
+    [repo + "/rulesets"]: [{"id":1,"target":"branch","name":"main: pull requests only","enforcement":"active"}],
+    [repo + "/rulesets/1"]: {"id":1,"name":"main: pull requests only","target":"branch","enforcement":"active","bypass_actors":[],"rules":${MAIN_RULES}},
+    [repo + "/rules/branches/main?per_page=100"]: ${MAIN_RULES},
+    [repo + "/rules/branches/main"]: ${MAIN_RULES},
+    [repo + "/git/ref/heads/main"]: {"object":{"sha":sha}},
+    [repo + "/git/trees/" + sha + "?recursive=1"]: {"tree":[{"path":"README.md","type":"blob"}],"truncated":false},
+    [repo + "/languages"]: {},
+    [repo + "/code-scanning/default-setup"]: {"state":"configured","languages":[]},
+    [repo + "/actions/workflows?per_page=100"]: {"total_count":0,"workflows":[]},
+  };
   if (args[0] === "auth") {
     process.exit(0);
   }
-  if (args[0] === "api" && args.some((a) => a.endsWith("/rulesets"))) {
-    process.stdout.write('[{"target":"branch","name":"project"}]');
+  if (args[0] === "api" && Object.hasOwn(answers, args[1])) {
+    process.stdout.write(JSON.stringify(answers[args[1]]));
     process.exit(0);
   }
-  if (args[0] === "api" && [
-    "repos/acme/widgets/contents/.github/workflows/temple-bar-judge.yml",
-    "repos/acme/widgets/contents/.github/workflows/temple-bar-gate.yml",
-    "repos/acme/widgets/contents/.github/workflows/temple-bar-pr-title.yml",
-  ].includes(args[1])) {
+  if (args[0] === "api" && /^repos\\/acme\\/widgets\\/contents\\/\\.github\\/workflows\\/temple-bar-(judge|gate|pr-title)\\.yml(\\?ref=c0ffee1)?$/.test(String(args[1]))) {
     process.stderr.write("gh: Not Found (HTTP 404)\\n");
     process.exit(1);
   }
-  if (args[0] === "api" && args[1] === "repos/acme/widgets") {
-    process.stdout.write('{"private":false,"visibility":"public","default_branch":"main","owner":{"login":"acme","type":"Organization"},"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY"}');
-    process.exit(0);
-  }
-  if (args[0] === "api" && args[1] === "repos/acme/widgets/rules/branches/main") {
-    process.stdout.write("[]");
-    process.exit(0);
-  }
-  if (args[0] === "api" && args[1] === "repos/acme/widgets/code-scanning/default-setup") {
-    process.stdout.write('{"state":"configured"}');
-    process.exit(0);
-  }
-  if (args[0] === "api" && String(args[1]).startsWith("repos/acme/widgets/code-scanning/analyses?")) {
+  if (args[0] === "api" && String(args[1]).startsWith(repo + "/code-scanning/analyses?")) {
     process.stderr.write("gh: no analysis found (HTTP 404)\\n");
     process.exit(1);
   }

@@ -1,24 +1,38 @@
-// CodeQL code scanning: setup turns on GitHub's default setup, then requires
-// CodeQL's results through a `code_scanning` rule in the `main` ruleset.
+// CodeQL code scanning: setup sets the languages GitHub's default setup
+// scans from what is on the default branch (codeql-languages.ts), then
+// requires CodeQL's results through a `code_scanning` rule in the `main`
+// ruleset.
 //
 // The two happen on different runs. A ruleset that requires CodeQL's results
 // before CodeQL has analysed the default branch blocks every pull request,
 // the setup pull request included, so the rule is added only once an
-// analysis exists there; until then setup says to run it again. The judge's
-// ruleset waits for its workflow in the same way (judge-ruleset.ts).
-//
-// Code scanning is free only on public repositories. On a private one setup
-// says so and leaves it off; the gate doesn't check private repositories'
-// rules at all.
+// analysis exists there. Setup never waits for that analysis: it says what
+// is pending and a later run finishes (protection-verdict.ts). It never
+// removes a language, and never changes an existing CodeQL entry in a
+// ruleset.
 //
 // Everything here reads and writes GitHub through the `gh` seam, with the
 // user's own `gh` sign-in, which can read code scanning. CI's token can't,
 // which is why the gate never asks these questions.
 
 import type { Context } from "../context.ts";
+import {
+  isCovered,
+  readCodeQlRuns,
+  type CodeQlRuns,
+} from "./codeql-analyses.ts";
 import type { RulesetRule } from "./github-ruleset.ts";
+import {
+  failedRead,
+  ghError,
+  listed,
+  repoPath,
+  unexpectedReply,
+  unreadableMessage,
+  type Read,
+} from "./protection-items.ts";
+import type { GithubOrigin } from "./requirements.ts";
 import { field, readJson, updateRuleset } from "./ruleset-update.ts";
-import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
 
 /** The rule setup adds: CodeQL's results required, and a merge blocked by
  * any error-level alert or any security alert rated high or critical. These
@@ -38,9 +52,12 @@ export function codeScanningRule(): RulesetRule {
   };
 }
 
-export const MANUAL_CODEQL_STEPS =
-  "On GitHub, under Settings > Advanced Security, set up CodeQL analysis " +
-  'with the "Default" setup.';
+export function manualCodeQlSteps(languages: readonly string[]): string {
+  return (
+    "On GitHub, under Settings > Advanced Security, set up CodeQL analysis " +
+    `with the "Default" setup, scanning ${listed(languages)}.`
+  );
+}
 
 export const MANUAL_CODE_SCANNING_RULE_STEPS =
   "On GitHub, under Settings > Rules > Rulesets, edit the `main` ruleset " +
@@ -48,161 +65,172 @@ export const MANUAL_CODE_SCANNING_RULE_STEPS =
   "  - requires code scanning results from CodeQL, blocking a merge on\n" +
   '    alerts at "Errors" and security alerts at "High or higher"';
 
-export const CODEQL_PRIVATE =
-  "Code scanning is free only on public repositories, and this one is " +
-  "private, so setup left CodeQL off and doesn't require it. Turning it on " +
-  "here needs GitHub's paid Code Security.";
-
-export const CODEQL_WAITING =
-  "CodeQL isn't required yet: it hasn't analysed the default branch, and " +
-  "requiring it before then would block every pull request. Once its first " +
-  "analysis has finished (the CodeQL run in the repository's Actions tab), " +
-  `run ${RERUN_INIT} again to require it.`;
-
-const CODEQL_NO_CODE =
-  "CodeQL couldn't be turned on yet, probably because the default branch " +
-  "has no code it can analyse. Once it has, run " +
-  `${RERUN_INIT} again to turn it on.`;
-
-/** What setup still has to do for code scanning. */
-export type CodeScanningPlan =
-  /** Not free here: explained, nothing to do. */
-  | { readonly kind: "private" }
-  /** The default branch already requires CodeQL's results. */
-  | { readonly kind: "required" }
-  /** Default setup is off: turning it on needs the user's yes. */
-  | { readonly kind: "turn-on" }
-  /** On, but no analysis of the default branch yet. */
-  | { readonly kind: "waiting" }
-  /** Analysed: requiring its results needs the user's yes. */
-  | { readonly kind: "require" }
-  | { readonly kind: "unreadable"; readonly reason: string };
-
 /** Whether any rule requires CodeQL's results. How strictly is the gate's
- * question; setup only needs to know whether to offer the rule. */
-function requiresCodeQl(rules: unknown): boolean {
-  return (
-    Array.isArray(rules) &&
-    rules.some((rule: unknown) => {
-      const tools = field(field(rule, "parameters"), "code_scanning_tools");
-      return (
-        field(rule, "type") === "code_scanning" &&
-        Array.isArray(tools) &&
-        tools.some((tool: unknown) => field(tool, "tool") === "CodeQL")
-      );
-    })
+ * question (findCodeScanningProblem); this only decides whether to offer
+ * the rule. */
+export function requiresCodeQl(rules: readonly RulesetRule[]): boolean {
+  return rules.some((rule) =>
+    toolsIn(rule).some((tool) => field(tool, "tool") === "CodeQL"),
   );
 }
 
-/** GitHub answers 404 when a repository has no analyses at all. */
-function isNotFound(error: string): boolean {
-  return /\b404\b|no analysis found/i.test(error);
+export interface DefaultSetup {
+  readonly state: "configured" | "not-configured";
+  readonly languages: readonly string[];
 }
 
-/** Reads, without changing anything, what code scanning still needs. */
-export async function planCodeScanning(
+/** Default setup's state and languages. Any other shape is a failure,
+ * never taken to mean "off" or "no languages". */
+export async function readDefaultSetup(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
-): Promise<CodeScanningPlan> {
-  const repoPath = `repos/${origin.owner}/${origin.repo}`;
-  const repo = await readJson(ctx, repoRoot, repoPath);
-  if (!repo.ok) {
-    return { kind: "unreadable", reason: repo.error };
+): Promise<Read<DefaultSetup>> {
+  const path = `${repoPath(origin)}/code-scanning/default-setup`;
+  const read = await readJson(ctx, repoRoot, path);
+  if (!read.ok) {
+    return failedRead("N1", unreadableMessage(read.error));
   }
-  const isPrivate = field(repo.value, "private");
-  const branch = field(repo.value, "default_branch");
-  if (typeof isPrivate !== "boolean" || typeof branch !== "string") {
-    return { kind: "unreadable", reason: "unexpected repository reply" };
-  }
-  if (isPrivate) {
-    return { kind: "private" };
-  }
+  const state = field(read.value, "state");
+  const languages = field(read.value, "languages");
+  return (state === "configured" || state === "not-configured") &&
+    Array.isArray(languages) &&
+    languages.every((name) => typeof name === "string")
+    ? { ok: true, value: { state, languages } }
+    : failedRead("N2", unreadableMessage(unexpectedReply(path)));
+}
 
-  const rules = await readJson(
-    ctx,
-    repoRoot,
-    `${repoPath}/rules/branches/${encodeURIComponent(branch)}`,
-  );
-  if (!rules.ok) {
-    return { kind: "unreadable", reason: rules.error };
-  }
-  if (requiresCodeQl(rules.value)) {
-    return { kind: "required" };
-  }
+/** What setup offers for default setup: turning it on, or adding the
+ * languages the default branch has that it doesn't scan. */
+export interface CodeQlChange {
+  readonly kind: "turn-on" | "add";
+  readonly languages: readonly string[];
+  /** Every language CodeQL should scan afterwards, for the manual step. */
+  readonly scan: readonly string[];
+}
 
-  const setup = await readJson(
-    ctx,
-    repoRoot,
-    `${repoPath}/code-scanning/default-setup`,
-  );
+/** Pure. Nothing while a CodeQL run is under way: GitHub answers a change
+ * made during its own setup run with 409, and that run may be setting the
+ * languages itself. Nothing when the branch has no language yet. */
+export function planCodeQl(
+  main: readonly string[],
+  setup: DefaultSetup,
+  runs: CodeQlRuns,
+): CodeQlChange | undefined {
+  if (main.length === 0 || runs.underWay !== undefined) {
+    return undefined;
+  }
+  if (setup.state === "not-configured") {
+    return { kind: "turn-on", languages: main, scan: main };
+  }
+  const missing = main.filter((name) => !isCovered(setup.languages, name));
+  return missing.length === 0
+    ? undefined
+    : {
+        kind: "add",
+        languages: missing,
+        scan: [...new Set([...setup.languages, ...missing])],
+      };
+}
+
+/** What the CodeQL step came to. */
+export type CodeQlStep =
+  /** Nothing sent: a run started, or GitHub added the languages itself,
+   * while the question was open. */
+  | { readonly kind: "skipped" }
+  | {
+      readonly kind: "accepted";
+      readonly message: string;
+      /** Turned on, or added to a configured setup. */
+      readonly turnedOn: boolean;
+      readonly added: readonly string[];
+      /** The run GitHub's reply named; 0 when it named none. */
+      readonly runId: number;
+    }
+  | { readonly kind: "failed"; readonly message: string };
+
+function runIdOf(stdout: string): number {
+  try {
+    const id = field(JSON.parse(stdout) as unknown, "run_id");
+    return typeof id === "number" ? id : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reads default setup and CodeQL's runs again just before writing: the
+ * user may take minutes to answer. It sends GitHub's own list as just read,
+ * unchanged, plus the missing names, so a language GitHub lists (under any
+ * of its names) is never dropped or renamed. */
+export async function changeCodeQl(
+  ctx: Context,
+  repoRoot: string,
+  origin: GithubOrigin,
+  branch: string,
+  main: readonly string[],
+): Promise<CodeQlStep> {
+  const repo = repoPath(origin);
+  const setup = await readDefaultSetup(ctx, repoRoot, origin);
   if (!setup.ok) {
-    return { kind: "unreadable", reason: setup.error };
+    return { kind: "failed", message: lowerFirst(setup.item.text) };
   }
-  if (field(setup.value, "state") !== "configured") {
-    return { kind: "turn-on" };
+  const runs = await readCodeQlRuns(ctx, repoRoot, origin, branch);
+  if (!runs.ok) {
+    return { kind: "failed", message: lowerFirst(runs.item.text) };
   }
-
-  const ref = encodeURIComponent(`refs/heads/${branch}`);
-  const analyses = await readJson(
-    ctx,
-    repoRoot,
-    `${repoPath}/code-scanning/analyses?ref=${ref}&tool_name=CodeQL&per_page=1`,
+  const turnedOn = setup.value.state === "not-configured";
+  const missing = main.filter(
+    (lang) => !isCovered(setup.value.languages, lang),
   );
-  if (!analyses.ok) {
-    return isNotFound(analyses.error)
-      ? { kind: "waiting" }
-      : { kind: "unreadable", reason: analyses.error };
+  if (
+    runs.value.underWay !== undefined ||
+    (!turnedOn && missing.length === 0)
+  ) {
+    return { kind: "skipped" };
   }
-  return Array.isArray(analyses.value) && analyses.value.length > 0
-    ? { kind: "require" }
-    : { kind: "waiting" };
-}
-
-/** A change made, with what to tell the user; or, when it failed, the
- * error, which the caller follows with the manual steps. */
-export interface CodeScanningStep {
-  readonly ok: boolean;
-  readonly message: string;
-}
-
-/** Turns on default setup. A 422 is GitHub saying the repository isn't
- * ready for it, which in practice means nothing it can analyse yet: like
- * waiting for a first analysis, that is a later run's job, not a failure. */
-export async function turnOnCodeQl(
-  ctx: Context,
-  repoRoot: string,
-  origin: GithubOrigin,
-): Promise<CodeScanningStep> {
+  const added = turnedOn ? main : missing;
   const result = await ctx.gh.run(
     [
       "api",
       "--method",
       "PATCH",
-      `repos/${origin.owner}/${origin.repo}/code-scanning/default-setup`,
+      `${repo}/code-scanning/default-setup`,
       "--input",
       "-",
     ],
     repoRoot,
-    JSON.stringify({ state: "configured" }),
+    JSON.stringify({
+      state: "configured",
+      languages: [...setup.value.languages, ...missing],
+    }),
   );
-  if (result.code === 0) {
+  if (result.code !== 0) {
     return {
-      ok: true,
-      message: `Turned on CodeQL code scanning.\n${CODEQL_WAITING}`,
+      kind: "failed",
+      message: `GitHub refused to ${turnedOn ? `turn on CodeQL for ${listed(added)}` : `add ${listed(added)} to the languages CodeQL scans`}:\n${ghError(result)}`,
     };
   }
-  const error = (result.stderr || result.stdout).trim();
-  if (/\b422\b/.test(error)) {
-    return { ok: true, message: `${CODEQL_NO_CODE}\nGitHub said: ${error}` };
-  }
-  return { ok: false, message: `turning on CodeQL failed:\n${error}` };
+  return {
+    kind: "accepted",
+    message: turnedOn
+      ? `Turned on CodeQL code scanning for ${listed(added)}.`
+      : `Added ${listed(added)} to the languages CodeQL scans.`,
+    turnedOn,
+    added,
+    runId: runIdOf(result.stdout),
+  };
+}
+
+function lowerFirst(text: string): string {
+  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
 function toolsIn(rule: RulesetRule): unknown[] {
-  const listed: unknown = rule.parameters?.code_scanning_tools;
-  const tools: unknown[] = Array.isArray(listed) ? listed : [];
-  return tools;
+  const listedTools: unknown =
+    rule.type === "code_scanning"
+      ? rule.parameters?.code_scanning_tools
+      : undefined;
+  return Array.isArray(listedTools) ? listedTools : [];
 }
 
 /** The rules with CodeQL required. A ruleset holds one rule of each type,
@@ -240,7 +268,7 @@ export async function addCodeScanningRule(
   repoRoot: string,
   origin: GithubOrigin,
   rulesetId: number,
-): Promise<CodeScanningStep> {
+): Promise<{ readonly ok: boolean; readonly message: string }> {
   const result = await updateRuleset(
     ctx,
     repoRoot,
@@ -258,11 +286,4 @@ export async function addCodeScanningRule(
     ok: true,
     message: "Required CodeQL's results in the `main` ruleset.",
   };
-}
-
-export function unreadableMessage(reason: string): string {
-  return (
-    "Couldn't read CodeQL's state from GitHub, so setup didn't turn it on " +
-    `or require it:\n${reason}\nRun ${RERUN_INIT} again once GitHub answers.`
-  );
 }

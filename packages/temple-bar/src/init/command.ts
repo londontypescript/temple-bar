@@ -23,6 +23,7 @@ import { licenseNote, offerRepoCreation } from "./github-repo.ts";
 import { parseInitArgs, type InitArgs } from "./init-args.ts";
 import { planRepository, type RepositoryPlan } from "./repo-owner.ts";
 import { offerProtection } from "./github-protection.ts";
+import { finishedLine, type Verdict } from "./protection-verdict.ts";
 import {
   ensureGitignore,
   writeSetupFiles,
@@ -177,20 +178,17 @@ async function runInit(
 
   let exitCode = 0;
 
-  // An unprotected main is not "set up": a ruleset or CodeQL that couldn't
-  // be set up (no terminal, or the API call failed) ends the run non-zero.
-  // The local setup below still runs, so a second run only has GitHub left.
-  const rulesetOutcome = await offerProtection(
+  // What setup did on GitHub prints now; whether protection is finished
+  // prints last, after the files and hooks. The local setup below runs
+  // whatever GitHub's verdict, so a second run only has GitHub left.
+  const protection = await offerProtection(
     ctx,
     repoRoot,
     origin,
     args.createRuleset,
   );
-  if (rulesetOutcome.kind === "not-created") {
-    ctx.stderr.write(`${rulesetOutcome.message}\n`);
-    exitCode = 1;
-  } else {
-    ctx.stdout.write(`${rulesetOutcome.message}\n`);
+  if (protection.said !== "") {
+    ctx.stdout.write(`${protection.said}\n`);
   }
 
   const files = await writeFiles();
@@ -221,17 +219,52 @@ async function runInit(
       : "Git hooks already installed; left them alone.\n",
   );
 
-  if (exitCode === 0) {
-    ctx.stdout.write("temple-bar is set up.\n");
-    const changed =
-      gitignoreFirst ||
-      wroteSetupFiles(files) ||
-      hooksReport.items.some((item) => item.status === "written");
-    if (changed) {
-      ctx.stdout.write(await nextSteps(ctx, repoRoot, files));
-    }
+  const localDone = exitCode === 0;
+  if (!reportVerdict(ctx, protection.verdict, localDone)) {
+    exitCode = 1;
+  }
+  // The next steps print whatever GitHub's verdict: a "no" to the GitHub
+  // question ends non-zero, and the files still need landing.
+  const changed =
+    gitignoreFirst ||
+    wroteSetupFiles(files) ||
+    hooksReport.items.some((item) => item.status === "written");
+  if (localDone && changed) {
+    ctx.stdout.write(await nextSteps(ctx, repoRoot, files));
   }
   return exitCode;
+}
+
+/** Each item as `- text`, its later lines indented under it. */
+function itemLines(items: readonly string[]): string {
+  return items.map((item) => `- ${item.split("\n").join("\n  ")}\n`).join("");
+}
+
+/** Prints whether GitHub protection is finished. False when the run must
+ * end non-zero for it: unfinished. Pending is the one state that ends 0
+ * without finishing, said as such only when the local setup succeeded. */
+function reportVerdict(
+  ctx: Context,
+  verdict: Verdict,
+  localDone: boolean,
+): boolean {
+  if (verdict.kind === "finished") {
+    ctx.stdout.write(`${finishedLine(verdict.languages)}\n`);
+    if (localDone) {
+      ctx.stdout.write("temple-bar is set up.\n");
+    }
+    return true;
+  }
+  if (verdict.kind === "unfinished") {
+    ctx.stderr.write(
+      `GitHub protection isn't finished:\n${itemLines(verdict.items)}`,
+    );
+    return false;
+  }
+  ctx.stdout.write(
+    `${localDone ? "Local setup is done; GitHub" : "GitHub"} protection isn't finished:\n${itemLines(verdict.items)}`,
+  );
+  return true;
 }
 
 /** The commit message setup's next steps suggest. It must pass the
@@ -337,7 +370,9 @@ export function createInitCommand(deps: InitDeps): CommandEntry {
       "  --identities <code>     The code setup showed with the commit\n" +
       "                          identities the user agreed to publish.\n" +
       "  --create-ruleset        The user already said yes to the rulesets\n" +
-      "                          and CodeQL. Answers only that question.\n\n" +
+      "                          and CodeQL. Answers only that question.\n" +
+      "                          It never answers the question about the\n" +
+      "                          judge ruleset's bypass list.\n\n" +
       "An agent passes a flag only after the user said yes in chat. A wrong " +
       "call (an unknown option, a missing or malformed value) exits 2.",
     run: (args, ctx) => {
