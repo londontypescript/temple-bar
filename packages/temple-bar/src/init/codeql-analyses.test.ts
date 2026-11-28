@@ -308,6 +308,7 @@ void test("only GitHub's own no-analysis 404 means none: another failure that me
     "gh: Server Error (HTTP 500): upstream answered 404",
     "gh: Not Found (HTTP 404)",
     "gh: no analysis found (HTTP 403)",
+    "gh: Server Error (HTTP 500): upstream said gh: no analysis found (HTTP 404) earlier",
   ]) {
     const { ctx } = runsContext(failure(stderr));
     const read = await readAnalyses(ctx, "/repo", origin, "main");
@@ -318,9 +319,10 @@ void test("only GitHub's own no-analysis 404 means none: another failure that me
 void test("a workflow entry without a path or id, or a finished run without its latest attempt's start, is a failure", async () => {
   const startless = { ...run(1, "completed", "failure"), run_started_at: null };
   for (const replies of [
-    [ok({ workflows: [{}] })],
     [ok({ workflows: [{ id: 1 }] })],
     [ok(CODEQL), ok({ workflow_runs: [startless] })],
+    [ok(CODEQL), ok({ workflow_runs: [{ ...run(2), status: "mystery" }] })],
+    [ok({ workflows: [{}] })],
   ]) {
     const { ctx } = runsContext(...replies);
     const read = await readCodeQlRuns(
@@ -332,6 +334,25 @@ void test("a workflow entry without a path or id, or a finished run without its 
     );
     assert.equal(read.ok, false, JSON.stringify(replies));
   }
+});
+
+void test("a fork's run, however odd, decides nothing and fails nothing", async () => {
+  const fork = {
+    ...run(3, "mystery", "failure", "2026-11-22T09:00:00Z", "fork/widgets"),
+    run_started_at: null,
+  };
+  const { ctx } = runsContext(
+    ok(CODEQL),
+    ok({ workflow_runs: [run(1), fork] }),
+  );
+  const read = await readCodeQlRuns(
+    ctx,
+    "/repo",
+    origin,
+    "main",
+    "acme/widgets",
+  );
+  assert.equal(read.ok && read.value.newestCompleted?.conclusion, "success");
 });
 
 void test("runs are this repository's by its name as GitHub gives it now, so a rename doesn't make them a fork's", async () => {

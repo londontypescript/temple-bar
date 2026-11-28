@@ -123,7 +123,7 @@ export function codeQlItems(
       rows.add(evidence ? "P2a" : "N6b", language);
     } else if (status.kind === "none") {
       rows.add(runs.underWay === undefined ? "N5" : "P2b", language);
-    } else if (!off) {
+    } else if (!off || accepted?.turnedOn === true) {
       rows.add(runs.underWay === undefined ? "N6" : "P2c", language);
     }
   }

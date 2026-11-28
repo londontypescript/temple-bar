@@ -168,9 +168,12 @@ export async function workflowOnDefaultBranch(
     const type = result.stdout.trim();
     return type === "file"
       ? { kind: "present" }
-      : type === ""
-        ? { kind: "unreadable", reason: "unexpected reply: no type" }
-        : { kind: "missing" };
+      : type === "dir"
+        ? { kind: "missing" }
+        : {
+            kind: "unreadable",
+            reason: `unexpected entry type ${JSON.stringify(type)}`,
+          };
   }
   // gh reports the HTTP status on stderr.
   return /\bHTTP 404\b/.test(result.stderr)

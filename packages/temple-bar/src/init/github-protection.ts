@@ -186,7 +186,7 @@ function planProtection(
         const step = await changeCodeQl(ctx, repoRoot, origin, {
           branch: repository.defaultBranch,
           fullName: repository.fullName,
-          main,
+          main: codeQl.languages,
           planned: codeQl.kind,
         });
         onCodeQl(step);

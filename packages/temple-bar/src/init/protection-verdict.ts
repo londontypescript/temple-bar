@@ -35,6 +35,8 @@ import {
 import type { ProtectionState } from "./protection-state.ts";
 import { manualSquashDefaultsSteps } from "./repo-settings.ts";
 import { contextIsRequired, REQUIRED_CHECKS } from "./required-checks.ts";
+import { field } from "./ruleset-update.ts";
+import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
 import { ruleItems, type Carried } from "./rules-verdict.ts";
 
@@ -52,6 +54,26 @@ export function finishedLine(languages: readonly string[]): string {
   );
 }
 
+/** Whether the judge's ruleset itself puts the judge's check on the
+ * default branch: the effective rules name the ruleset each rule comes
+ * from. Only then is its bypass list the one GitHub applies. */
+function fromJudgeRuleset(state: ProtectionState): boolean {
+  const id = state.judge?.id;
+  return (state.effective ?? []).some(
+    (rule) =>
+      id !== undefined &&
+      field(rule, "ruleset_id") === id &&
+      findJudgeRuleProblem([rule]) === undefined,
+  );
+}
+
+const JUDGE_ELSEWHERE =
+  "The judge's check on the default branch doesn't come from the judge's " +
+  `ruleset, "${JUDGE_RULESET_NAME}" (it targets another branch, or another ` +
+  "ruleset carries the check), so its bypass list isn't the one GitHub " +
+  `applies. Make "${JUDGE_RULESET_NAME}" target the default branch under ` +
+  `Settings > Rules > Rulesets, then run ${RERUN_INIT} again.`;
+
 function otherItems(
   state: ProtectionState,
   carried: Carried,
@@ -63,6 +85,13 @@ function otherItems(
   // bypass list that then counts is one setup can't see.
   if (state.judge !== undefined && state.judge.enforcement !== "active") {
     items.push({ row: "N10", text: judgeNotActive(state.judge.enforcement) });
+  } else if (
+    state.judge !== undefined &&
+    state.effective !== undefined &&
+    findJudgeRuleProblem(state.effective) === undefined &&
+    !fromJudgeRuleset(state)
+  ) {
+    items.push({ row: "N10", text: JUDGE_ELSEWHERE });
   }
   if (bypass?.kind === "hidden") {
     items.push({ row: "N20", text: BYPASS_HIDDEN });
@@ -141,6 +170,7 @@ function finishedLanguages(
     state.repository?.private === false &&
     workflows.every((path) => state.workflows?.[path]?.kind === "present") &&
     state.judge?.enforcement === "active" &&
+    fromJudgeRuleset(state) &&
     matchesSetup(state.judge.bypass) &&
     state.squash.kind === "set"
     ? languages

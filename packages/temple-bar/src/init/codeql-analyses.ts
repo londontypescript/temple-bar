@@ -45,7 +45,7 @@ export interface CodeQlRuns {
 /** GitHub's answer when a repository has no analyses at all: that 404 and
  * its text, never any reply that merely mentions 404. */
 function isNoAnalysis(error: string): boolean {
-  return /\bHTTP 404\b/.test(error) && /no analysis found/i.test(error);
+  return /^gh: no analysis found \(HTTP 404\)$/im.test(error);
 }
 
 function time(value: unknown): number | undefined {
@@ -125,22 +125,24 @@ function asRun(entry: unknown, fullName: string): Run | undefined {
     (status === "completed" ? undefined : time(field(entry, "created_at")));
   const head = field(entry, "head_repository");
   const name = head === null ? null : field(head, "full_name");
-  if (
-    typeof status !== "string" ||
-    typeof url !== "string" ||
-    startedAt === undefined ||
-    (name !== null && typeof name !== "string")
-  ) {
+  if (name !== null && typeof name !== "string") {
     return undefined;
   }
   // GitHub names are case-insensitive. A fork's branch can be called the
-  // same, and a deleted fork leaves no head repository at all.
+  // same, and a deleted fork leaves no head repository at all; a fork's run
+  // decides nothing, so only this repository's runs must be well formed.
   const ours = typeof name === "string" && name.toLowerCase() === fullName;
+  const known =
+    typeof status === "string" &&
+    (status === "completed" || UNDER_WAY.has(status));
+  if (ours && (!known || typeof url !== "string" || startedAt === undefined)) {
+    return undefined;
+  }
   return {
-    status,
+    status: String(status),
     conclusion: field(entry, "conclusion"),
-    startedAt,
-    url,
+    startedAt: startedAt ?? 0,
+    url: String(url),
     ours,
   };
 }

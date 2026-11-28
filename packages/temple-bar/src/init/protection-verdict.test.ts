@@ -23,7 +23,8 @@ const RULES = [
   ...rulesetBody().rules,
   codeScanningRule(),
   requiredChecksRule(REQUIRED_CHECKS),
-  ...judgeRulesetBody().rules,
+  // GitHub names the ruleset each effective rule comes from.
+  ...judgeRulesetBody().rules.map((rule) => ({ ...rule, ruleset_id: 7 })),
 ];
 const present = { kind: "present" } as const;
 

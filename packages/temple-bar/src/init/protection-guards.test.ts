@@ -201,6 +201,69 @@ void test("a verification listing that fails says it couldn't read, never that n
   ]);
 });
 
+void test("the judge's check carried by another ruleset, while the judge's ruleset targets something else, is never finished", async () => {
+  const world = {
+    ...finishedWorld(),
+    rulesets: [mainRuleset("all"), { ...judgeRuleset(), target: "tag" }],
+    orgRules: judgeRulesetBody().rules,
+  };
+  const result = await protect(world);
+  assert.equal(items(result).length, 1);
+  assert.match(
+    items(result)[0] ?? "",
+    /^The judge's check on the default branch doesn't come from the judge's ruleset/,
+  );
+});
+
+void test("a yes to adding one language adds only that one, even if another went missing while the question was open", async () => {
+  const result = await protect(actionsMissing(), {
+    onQuestion: (world) => {
+      world.defaultSetup.languages = [];
+    },
+  });
+  const sent = JSON.parse(patchOf(result)?.input ?? "null") as {
+    languages: string[];
+  };
+  assert.deepEqual(sent.languages, ["actions"]);
+});
+
+void test("CodeQL turned on for actions, then off, with TypeScript arriving meanwhile: TypeScript is still named", async () => {
+  const world: GithubWorld = {
+    ...actionsMissing(),
+    files: actionsMissing().files.filter((file) => !file.endsWith(".ts")),
+    languages: {},
+    defaultSetup: { state: "not-configured", languages: [] },
+  };
+  const result = await protect(world, {
+    onQuestion: (live) => {
+      live.files.push("src/index.ts");
+      live.languages = { TypeScript: 10 };
+    },
+    override: (call) =>
+      call.method === "PATCH" && call.path.endsWith("/default-setup")
+        ? ok({ run_id: 91 })
+        : undefined,
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.ok(
+    items(result).some((item) => item.includes("javascript-typescript")),
+  );
+});
+
+void test("an entry at a workflow's path that is neither a file nor a folder is unreadable, never absent", async () => {
+  const result = await protect(finishedWorld(), {
+    override: (call) =>
+      call.path.endsWith(JUDGE_WORKFLOW_PATH)
+        ? { code: 0, stdout: "symlink\n", stderr: "", notFound: false }
+        : undefined,
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.match(
+    items(result)[0] ?? "",
+    /^Couldn't read GitHub to tell whether .*\nunexpected entry type "symlink"/,
+  );
+});
+
 void test("P2a: an accepted PATCH whose reply names a run is pending before GitHub shows the change", async () => {
   const result = await protect(actionsMissing(), {
     override: (call) =>
