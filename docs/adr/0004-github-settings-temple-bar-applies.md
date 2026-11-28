@@ -1,6 +1,6 @@
 # ADR 0004: Which GitHub settings temple-bar applies
 
-Date: 2026-10-01, amended 2026-11-12 and 2026-11-13. Status: accepted
+Date: 2026-10-01, amended 2026-11-12, 2026-11-13 and 2026-11-28. Status: accepted
 (decisions 25, 34 and 40).
 
 ## Context
@@ -27,6 +27,20 @@ looser, except on setup's own pull request, while the judge workflow is
 still on its way to the default branch: CI's token can't read whether
 CodeQL has analysed yet, and that pull request is the one whose merge lets
 setup finish.
+2026-11-28: Setup sets CodeQL's languages from what is on `main`: `actions`
+when workflows are there, and `javascript-typescript` when GitHub's language
+list or `main`'s files show TypeScript or JavaScript. Each run offers to add
+a missing language under the same yes and never removes one. Setup never
+waits: it ends 0 without finishing only while the judge workflow isn't on
+`main` yet or CodeQL hasn't analysed yet, saying "Local setup is done;
+GitHub protection isn't finished:", and every other unfinished state ends
+non-zero. It says finished only from a read taken after its changes, when
+the gate's own rule tests pass on the live rules and every language on
+`main` has a CodeQL analysis, because GitHub's code scanning rule passes
+when no analysis exists. An existing CodeQL entry is never changed; one
+weaker than setup's leaves setup unfinished.
+([#292](https://github.com/londontypescript/temple-bar/issues/292),
+[#364](https://github.com/londontypescript/temple-bar/issues/364)).
 
 **Decision 34: the same GitHub rulesets on every London TypeScript repo,
 including signed commits.** Setup applies them, and the gate checks they are
