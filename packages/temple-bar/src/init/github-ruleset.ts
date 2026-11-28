@@ -9,7 +9,7 @@ import type { Context } from "../context.ts";
 import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import { RERUN_INIT } from "./requirements.ts";
 
-const MAIN_RULESET_NAME = "main: pull requests only";
+export const MAIN_RULESET_NAME = "main: pull requests only";
 
 export const MANUAL_RULESET_STEPS =
   "On GitHub, under Settings > Rules > Rulesets, add a ruleset targeting " +

@@ -35,6 +35,7 @@ import {
 } from "./code-scanning.ts";
 import {
   hasBranchRuleset,
+  listingUnreadable,
   MANUAL_RULESET_STEPS,
   rulesetBody,
 } from "./github-ruleset.ts";
@@ -50,7 +51,7 @@ import {
   judgeRulesetBody,
   MANUAL_JUDGE_RULESET_STEPS,
 } from "./judge-ruleset.ts";
-import { repoPath, type Item } from "./protection-items.ts";
+import { couldntRead, repoPath, type Item } from "./protection-items.ts";
 import {
   protectionQuestion,
   type ProtectionWork,
@@ -120,7 +121,7 @@ function planProtection(
     (state.analyses?.length ?? 0) > 0 &&
     effective !== undefined &&
     !requiresCodeQl(effective);
-  const branch = state.repository?.defaultBranch;
+  const repository = state.repository;
   const main = state.languages?.languages;
   const codeQl =
     state.repository?.private === false &&
@@ -177,12 +178,17 @@ function planProtection(
       ),
     );
   }
-  if (codeQl !== undefined && branch !== undefined && main !== undefined) {
+  if (codeQl !== undefined && repository !== undefined && main !== undefined) {
     steps.push({
       id: "codeql",
       manual: manualCodeQlSteps(codeQl.scan),
       run: async () => {
-        const step = await changeCodeQl(ctx, repoRoot, origin, branch, main);
+        const step = await changeCodeQl(ctx, repoRoot, origin, {
+          branch: repository.defaultBranch,
+          fullName: repository.fullName,
+          main,
+          planned: codeQl.kind,
+        });
         onCodeQl(step);
         return step.kind === "skipped"
           ? { kind: "done", message: "" }
@@ -267,7 +273,12 @@ export async function offerProtection(
 ): Promise<ProtectionOutcome> {
   const planning = await readProtectionState(ctx, repoRoot, origin);
   if (!planning.ok) {
-    return { said: "", verdict: unfinishedOrPending([planning.item]) };
+    return {
+      said: "",
+      verdict: unfinishedOrPending([
+        { row: "N1", text: listingUnreadable(planning.listingError) },
+      ]),
+    };
   }
   let codeQl: CodeQlStep | undefined;
   const { work, steps } = planProtection(
@@ -347,6 +358,12 @@ export async function offerProtection(
     said,
     verdict: verification.ok
       ? protectionVerdict(verification.state, carried, origin)
-      : unfinishedOrPending([...items, verification.item]),
+      : unfinishedOrPending([
+          ...items,
+          {
+            row: "N1",
+            text: couldntRead("the rulesets", verification.listingError),
+          },
+        ]),
   };
 }

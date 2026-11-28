@@ -42,9 +42,10 @@ export interface CodeQlRuns {
   readonly newestCompleted?: CompletedRun;
 }
 
-/** GitHub answers 404 when a repository has no analyses at all. */
-function isNotFound(error: string): boolean {
-  return /\b404\b|no analysis found/i.test(error);
+/** GitHub's answer when a repository has no analyses at all: that 404 and
+ * its text, never any reply that merely mentions 404. */
+function isNoAnalysis(error: string): boolean {
+  return /\bHTTP 404\b/.test(error) && /no analysis found/i.test(error);
 }
 
 function time(value: unknown): number | undefined {
@@ -67,7 +68,7 @@ export async function readAnalyses(
     `&sort=created&direction=desc&per_page=${String(PAGE)}`;
   const read = await readJson(ctx, repoRoot, path);
   if (!read.ok) {
-    return isNotFound(read.error)
+    return isNoAnalysis(read.error)
       ? { ok: true, value: [] }
       : failedRead("N1", unreadableMessage(read.error));
   }
@@ -116,8 +117,12 @@ interface Run {
 function asRun(entry: unknown, fullName: string): Run | undefined {
   const status = field(entry, "status");
   const url = field(entry, "html_url");
+  // A finished run is dated by its latest attempt only: falling back to
+  // when it was first created could put a failed rerun behind an older
+  // good analysis.
   const startedAt =
-    time(field(entry, "run_started_at")) ?? time(field(entry, "created_at"));
+    time(field(entry, "run_started_at")) ??
+    (status === "completed" ? undefined : time(field(entry, "created_at")));
   const head = field(entry, "head_repository");
   const name = head === null ? null : field(head, "full_name");
   if (
@@ -142,12 +147,18 @@ function asRun(entry: unknown, fullName: string): Run | undefined {
 
 /** CodeQL's runs on the default branch: one still going, and the newest
  * that finished, by when its latest attempt started (so a rerun counts from
- * when it ran). */
+ * when it ran). `fullName` is the repository's name as GitHub gives it now:
+ * after a rename, origin's old name would make every run look like a
+ * fork's.
+ *
+ * Known limit: GitHub lists runs by when they were created, so a rerun of
+ * a run older than the newest 100 isn't seen. */
 export async function readCodeQlRuns(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
   branch: string,
+  fullName: string,
 ): Promise<Read<CodeQlRuns>> {
   const what = "CodeQL's runs";
   const listPath = `${repoPath(origin)}/actions/workflows?per_page=${String(PAGE)}`;
@@ -156,7 +167,14 @@ export async function readCodeQlRuns(
     return failedRead("N1", couldntRead(what, list.error));
   }
   const workflows = field(list.value, "workflows");
-  if (!Array.isArray(workflows)) {
+  if (
+    !Array.isArray(workflows) ||
+    !workflows.every(
+      (entry: unknown) =>
+        typeof field(entry, "path") === "string" &&
+        typeof field(entry, "id") === "number",
+    )
+  ) {
     return failedRead("N2", couldntRead(what, unexpectedReply(listPath)));
   }
   const codeQl: unknown = workflows.find(
@@ -180,9 +198,8 @@ export async function readCodeQlRuns(
     return failedRead("N1", couldntRead(what, read.error));
   }
   const listed = field(read.value, "workflow_runs");
-  const fullName = `${origin.owner}/${origin.repo}`.toLowerCase();
   const runs = Array.isArray(listed)
-    ? listed.map((entry: unknown) => asRun(entry, fullName))
+    ? listed.map((entry: unknown) => asRun(entry, fullName.toLowerCase()))
     : [undefined];
   if (!runs.every((run) => run !== undefined)) {
     return failedRead("N2", couldntRead(what, unexpectedReply(runsPath)));

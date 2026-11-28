@@ -78,6 +78,7 @@ export function judgeRuleset(): WorldRuleset {
  * squash defaults, default setup configured with no languages. */
 export function newOrgRepoWorld(): GithubWorld {
   return {
+    fullName: "acme/widgets",
     private: false,
     defaultBranch: "main",
     admin: true,
@@ -184,15 +185,4 @@ export function writeTargets(result: Awaited<ReturnType<typeof protect>>) {
   return result.writes.map(
     (call) => `${String(call.args[2])} ${String(call.args[3])}`,
   );
-}
-
-/** The one item of a verdict whose text starts with `start`. */
-export function itemStarting(
-  result: Awaited<ReturnType<typeof protect>>,
-  start: string,
-): string | undefined {
-  const verdict = result.outcome.verdict;
-  return verdict.kind === "finished"
-    ? undefined
-    : verdict.items.find((item) => item.startsWith(start));
 }

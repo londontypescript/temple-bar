@@ -43,7 +43,7 @@ function asRule(rule: unknown): RulesetRule | undefined {
     : { type };
 }
 
-export function rulesFrom(value: unknown): RulesetRule[] | undefined {
+function rulesFrom(value: unknown): RulesetRule[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }

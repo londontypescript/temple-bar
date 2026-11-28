@@ -288,7 +288,12 @@ void test("N22: the judge workflow and its rule removed during the question neve
     },
   });
   const tail = `was on the default branch when setup started and isn't now, so setup can't tell whether protection is finished. Run ${RERUN_INIT} again.`;
+  // The rule still lacking is listed with where to look: a removal is no
+  // cause for it to be missing.
   unfinished(result, [
+    "The rules GitHub enforces on the default branch still lack the " +
+      "judge's check. Check under Settings > Rules > Rulesets that the " +
+      `rulesets holding them are active, then run ${RERUN_INIT} again.`,
     `The judge workflow ${tail}`,
     `The judge's check ${tail}`,
   ]);

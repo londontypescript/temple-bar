@@ -94,7 +94,7 @@ void test("setup requires both workflows' checks in its main ruleset, keeping ev
         (call) =>
           call.args.includes(
             `repos/acme/widgets/contents/${path}?ref=5e7a9d0`,
-          ) && call.args.includes("--silent"),
+          ) && call.args.includes("--jq"),
       ),
     );
   }

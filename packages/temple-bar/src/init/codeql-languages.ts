@@ -16,7 +16,7 @@ import {
   type Read,
 } from "./protection-items.ts";
 
-export const ACTIONS = "actions";
+const ACTIONS = "actions";
 export const JAVASCRIPT_TYPESCRIPT = "javascript-typescript";
 
 /** GitHub lists the one JavaScript and TypeScript extractor under three

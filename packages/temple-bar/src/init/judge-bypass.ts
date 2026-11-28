@@ -81,12 +81,20 @@ function rulesetPath(origin: GithubOrigin, id: number): string {
   return `${repoPath(origin)}/rulesets/${String(id)}`;
 }
 
-export async function readBypassList(
+/** The judge's ruleset as read: its bypass list, and whether it is still
+ * the judge's ruleset and enforces anything. */
+export interface JudgeRuleset {
+  readonly bypass: BypassList;
+  readonly name: unknown;
+  readonly enforcement: unknown;
+}
+
+export async function readJudgeRuleset(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
   id: number,
-): Promise<Read<BypassList>> {
+): Promise<Read<JudgeRuleset>> {
   const what = "the judge's ruleset";
   const path = rulesetPath(origin, id);
   const read = await readJson(ctx, repoRoot, path);
@@ -96,16 +104,35 @@ export async function readBypassList(
   if (typeof read.value !== "object" || read.value === null) {
     return failedRead("N2", couldntRead(what, unexpectedReply(path)));
   }
+  const name = field(read.value, "name");
+  const enforcement = field(read.value, "enforcement");
   const listedActors = field(read.value, "bypass_actors");
   if (listedActors === undefined) {
-    return { ok: true, value: { kind: "hidden" } };
+    return {
+      ok: true,
+      value: { bypass: { kind: "hidden" }, name, enforcement },
+    };
   }
   const actors = Array.isArray(listedActors)
     ? listedActors.map(asActor)
     : [undefined];
   return actors.every((actor) => actor !== undefined)
-    ? { ok: true, value: { kind: "listed", actors } }
+    ? {
+        ok: true,
+        value: { bypass: { kind: "listed", actors }, name, enforcement },
+      }
     : failedRead("N2", couldntRead(what, unexpectedReply(path)));
+}
+
+/** A judge's ruleset that is off or only evaluating protects nothing, so
+ * its bypass list says nothing about who can merge past the judge. */
+export function judgeNotActive(enforcement: unknown): string {
+  return (
+    `The judge's ruleset, "${JUDGE_RULESET_NAME}", has enforcement ` +
+    `${JSON.stringify(enforcement)}, so it enforces nothing and its bypass ` +
+    "list says nothing about who can merge past the judge. Set it to active " +
+    `under Settings > Rules > Rulesets, then run ${RERUN_INIT} again.`
+  );
 }
 
 export const BYPASS_HIDDEN =
@@ -159,11 +186,21 @@ export async function putBackBypass(
   origin: GithubOrigin,
   id: number,
 ): Promise<PutBack> {
-  const read = await readBypassList(ctx, repoRoot, origin, id);
+  const read = await readJudgeRuleset(ctx, repoRoot, origin, id);
   if (!read.ok) {
     return putBackFailed(read.item.text);
   }
-  if (matchesSetup(read.value)) {
+  // Only the judge's ruleset, still under its name, gets setup's list, and
+  // only when the list can be read: a hidden one may already be right.
+  if (read.value.name !== JUDGE_RULESET_NAME) {
+    return putBackFailed(
+      `the ruleset is now called ${JSON.stringify(read.value.name)}, not "${JUDGE_RULESET_NAME}"`,
+    );
+  }
+  if (read.value.bypass.kind === "hidden") {
+    return putBackFailed(BYPASS_HIDDEN);
+  }
+  if (matchesSetup(read.value.bypass)) {
     return { kind: "unchanged" };
   }
   const result = await ctx.gh.run(

@@ -21,6 +21,7 @@ import {
   readCodeQlRuns,
   type CodeQlRuns,
 } from "./codeql-analyses.ts";
+import { canonicalLanguages } from "./codeql-languages.ts";
 import type { RulesetRule } from "./github-ruleset.ts";
 import {
   failedRead,
@@ -129,7 +130,7 @@ export function planCodeQl(
     : {
         kind: "add",
         languages: missing,
-        scan: [...new Set([...setup.languages, ...missing])],
+        scan: canonicalLanguages([...setup.languages, ...missing]),
       };
 }
 
@@ -166,24 +167,42 @@ export async function changeCodeQl(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
-  branch: string,
-  main: readonly string[],
+  target: {
+    readonly branch: string;
+    /** The repository's own name, as GitHub gives it now. */
+    readonly fullName: string;
+    readonly main: readonly string[];
+    /** What the user said yes to. */
+    readonly planned: CodeQlChange["kind"];
+  },
 ): Promise<CodeQlStep> {
   const repo = repoPath(origin);
+  const { main } = target;
+  const runs = await readCodeQlRuns(
+    ctx,
+    repoRoot,
+    origin,
+    target.branch,
+    target.fullName,
+  );
+  if (!runs.ok) {
+    return { kind: "failed", message: lowerFirst(runs.item.text) };
+  }
+  // Read last, just before the write, so a language GitHub has just added
+  // is in the list sent back.
   const setup = await readDefaultSetup(ctx, repoRoot, origin);
   if (!setup.ok) {
     return { kind: "failed", message: lowerFirst(setup.item.text) };
-  }
-  const runs = await readCodeQlRuns(ctx, repoRoot, origin, branch);
-  if (!runs.ok) {
-    return { kind: "failed", message: lowerFirst(runs.item.text) };
   }
   const turnedOn = setup.value.state === "not-configured";
   const missing = main.filter(
     (lang) => !isCovered(setup.value.languages, lang),
   );
+  // A yes to adding a language is no yes to turning CodeQL back on after
+  // someone turned it off while the question was open.
   if (
     runs.value.underWay !== undefined ||
+    (turnedOn && target.planned === "add") ||
     (!turnedOn && missing.length === 0)
   ) {
     return { kind: "skipped" };

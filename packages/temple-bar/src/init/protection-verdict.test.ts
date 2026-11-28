@@ -33,7 +33,12 @@ function state(languages: string[], scanned: string[]): ProtectionState {
   return {
     items: [],
     listing: [],
-    repository: { private: false, defaultBranch: "main", admin: true },
+    repository: {
+      private: false,
+      defaultBranch: "main",
+      admin: true,
+      fullName: "acme/widgets",
+    },
     squash: { kind: "set" },
     workflows: {
       [JUDGE_WORKFLOW_PATH]: present,
@@ -51,6 +56,8 @@ function state(languages: string[], scanned: string[]): ProtectionState {
     runs: {},
     judge: {
       id: 7,
+      name: "main: the judge",
+      enforcement: "active",
       bypass: {
         kind: "listed",
         actors: [

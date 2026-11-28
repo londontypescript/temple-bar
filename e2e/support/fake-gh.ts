@@ -46,7 +46,7 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
   const repo = "repos/acme/widgets";
   const sha = "c0ffee1";
   const answers = {
-    [repo]: {"private":false,"visibility":"public","default_branch":"main","owner":{"login":"acme","type":"Organization"},"permissions":{"admin":true},"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY"},
+    [repo]: {"full_name":"acme/widgets","private":false,"visibility":"public","default_branch":"main","owner":{"login":"acme","type":"Organization"},"permissions":{"admin":true},"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY"},
     [repo + "/rulesets?per_page=100"]: [{"id":1,"target":"branch","name":"main: pull requests only","enforcement":"active"}],
     [repo + "/rulesets"]: [{"id":1,"target":"branch","name":"main: pull requests only","enforcement":"active"}],
     [repo + "/rulesets/1"]: {"id":1,"name":"main: pull requests only","target":"branch","enforcement":"active","bypass_actors":[],"rules":${MAIN_RULES}},

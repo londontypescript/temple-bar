@@ -22,6 +22,7 @@ import {
   BYPASS_HIDDEN,
   bypassDiffers,
   describeActors,
+  judgeNotActive,
   matchesSetup,
   putBackReadBack,
 } from "./judge-bypass.ts";
@@ -58,6 +59,11 @@ function otherItems(
 ): Item[] {
   const items: Item[] = [];
   const bypass = state.judge?.bypass;
+  // Another ruleset can carry the judge's check while setup's is off; the
+  // bypass list that then counts is one setup can't see.
+  if (state.judge !== undefined && state.judge.enforcement !== "active") {
+    items.push({ row: "N10", text: judgeNotActive(state.judge.enforcement) });
+  }
   if (bypass?.kind === "hidden") {
     items.push({ row: "N20", text: BYPASS_HIDDEN });
   } else if (bypass !== undefined && !matchesSetup(bypass)) {
@@ -134,7 +140,7 @@ function finishedLanguages(
     analysed &&
     state.repository?.private === false &&
     workflows.every((path) => state.workflows?.[path]?.kind === "present") &&
-    state.judge !== undefined &&
+    state.judge?.enforcement === "active" &&
     matchesSetup(state.judge.bypass) &&
     state.squash.kind === "set"
     ? languages

@@ -154,7 +154,13 @@ void test("runs come from CodeQL's own workflow on the branch: forks' runs ignor
     ok(CODEQL),
     ok({ workflow_runs: [first, rerun, fork, going] }),
   );
-  const read = await readCodeQlRuns(ctx, "/repo", origin, "main");
+  const read = await readCodeQlRuns(
+    ctx,
+    "/repo",
+    origin,
+    "main",
+    "acme/widgets",
+  );
   assert.deepEqual(read, {
     ok: true,
     value: {
@@ -179,10 +185,13 @@ void test("no CodeQL workflow means CodeQL has never run, unless the workflow li
   const none = runsContext(
     ok({ workflows: [{ id: 1, path: ".github/workflows/ci.yml" }] }),
   );
-  assert.deepEqual(await readCodeQlRuns(none.ctx, "/repo", origin, "main"), {
-    ok: true,
-    value: {},
-  });
+  assert.deepEqual(
+    await readCodeQlRuns(none.ctx, "/repo", origin, "main", "acme/widgets"),
+    {
+      ok: true,
+      value: {},
+    },
+  );
   const full = runsContext(
     ok({
       workflows: Array.from({ length: 100 }, (_, id) => ({
@@ -191,7 +200,13 @@ void test("no CodeQL workflow means CodeQL has never run, unless the workflow li
       })),
     }),
   );
-  const read = await readCodeQlRuns(full.ctx, "/repo", origin, "main");
+  const read = await readCodeQlRuns(
+    full.ctx,
+    "/repo",
+    origin,
+    "main",
+    "acme/widgets",
+  );
   assert.equal(read.ok, false);
   assert.match(
     read.item.text,
@@ -204,7 +219,13 @@ void test('a full page of runs with none of this repository\'s completed is unre
     run(id, "completed", "success", "2026-11-20T09:00:00Z", "fork/widgets"),
   );
   const { ctx } = runsContext(ok(CODEQL), ok({ workflow_runs: forks }));
-  const read = await readCodeQlRuns(ctx, "/repo", origin, "main");
+  const read = await readCodeQlRuns(
+    ctx,
+    "/repo",
+    origin,
+    "main",
+    "acme/widgets",
+  );
   assert.equal(read.ok, false);
   assert.match(read.item.text, /^Couldn't read CodeQL's runs from GitHub/);
 });
@@ -212,10 +233,13 @@ void test('a full page of runs with none of this repository\'s completed is unre
 void test("a run deleted with its fork has no head repository and isn't this repository's", async () => {
   const orphan = { ...run(1, "completed", "failure"), head_repository: null };
   const { ctx } = runsContext(ok(CODEQL), ok({ workflow_runs: [orphan] }));
-  assert.deepEqual(await readCodeQlRuns(ctx, "/repo", origin, "main"), {
-    ok: true,
-    value: {},
-  });
+  assert.deepEqual(
+    await readCodeQlRuns(ctx, "/repo", origin, "main", "acme/widgets"),
+    {
+      ok: true,
+      value: {},
+    },
+  );
 });
 
 void test("runs or workflows that can't be read, or come back in another shape, are failures", async () => {
@@ -228,7 +252,13 @@ void test("runs or workflows that can't be read, or come back in another shape, 
     [ok(CODEQL), ok({})],
   ]) {
     const { ctx } = runsContext(...replies);
-    const read = await readCodeQlRuns(ctx, "/repo", origin, "main");
+    const read = await readCodeQlRuns(
+      ctx,
+      "/repo",
+      origin,
+      "main",
+      "acme/widgets",
+    );
     assert.equal(read.ok, false, JSON.stringify(replies));
   }
 });
@@ -271,4 +301,54 @@ void test("analyses: newest first by query, GitHub's 404 is none, anything else 
     assert.equal(read.ok, false);
     assert.match(read.item.text, /^Couldn't read CodeQL's state from GitHub/);
   }
+});
+
+void test("only GitHub's own no-analysis 404 means none: another failure that mentions 404 is a failure", async () => {
+  for (const stderr of [
+    "gh: Server Error (HTTP 500): upstream answered 404",
+    "gh: Not Found (HTTP 404)",
+    "gh: no analysis found (HTTP 403)",
+  ]) {
+    const { ctx } = runsContext(failure(stderr));
+    const read = await readAnalyses(ctx, "/repo", origin, "main");
+    assert.equal(read.ok, false, stderr);
+  }
+});
+
+void test("a workflow entry without a path or id, or a finished run without its latest attempt's start, is a failure", async () => {
+  const startless = { ...run(1, "completed", "failure"), run_started_at: null };
+  for (const replies of [
+    [ok({ workflows: [{}] })],
+    [ok({ workflows: [{ id: 1 }] })],
+    [ok(CODEQL), ok({ workflow_runs: [startless] })],
+  ]) {
+    const { ctx } = runsContext(...replies);
+    const read = await readCodeQlRuns(
+      ctx,
+      "/repo",
+      origin,
+      "main",
+      "acme/widgets",
+    );
+    assert.equal(read.ok, false, JSON.stringify(replies));
+  }
+});
+
+void test("runs are this repository's by its name as GitHub gives it now, so a rename doesn't make them a fork's", async () => {
+  const renamed = run(
+    2,
+    "completed",
+    "failure",
+    "2026-11-21T09:00:00Z",
+    "acme/gadgets",
+  );
+  const { ctx } = runsContext(ok(CODEQL), ok({ workflow_runs: [renamed] }));
+  const read = await readCodeQlRuns(
+    ctx,
+    "/repo",
+    origin,
+    "main",
+    "acme/gadgets",
+  );
+  assert.equal(read.ok && read.value.newestCompleted?.conclusion, "failure");
 });

@@ -252,7 +252,6 @@ void test("a 409 from GitHub's own setup run racing the PATCH is a failed step w
     "GitHub refused to add actions to the languages CodeQL scans:\n" +
       "gh: Conflict (HTTP 409)\nTo do the rest yourself:\nOn GitHub, under " +
       "Settings > Advanced Security, set up CodeQL analysis with the " +
-      '"Default" setup, scanning javascript, javascript-typescript, ' +
-      "typescript and actions.",
+      '"Default" setup, scanning javascript-typescript and actions.',
   );
 });

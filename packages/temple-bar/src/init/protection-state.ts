@@ -31,12 +31,12 @@ import {
 } from "./codeql-languages.ts";
 import { readDefaultSetup, type DefaultSetup } from "./code-scanning.ts";
 import {
-  listingUnreadable,
+  MAIN_RULESET_NAME,
   listRulesets,
   mainRulesetId,
   type RulesetSummary,
 } from "./github-ruleset.ts";
-import { readBypassList, type BypassList } from "./judge-bypass.ts";
+import { readJudgeRuleset, type JudgeRuleset } from "./judge-bypass.ts";
 import { judgeUnreadable, JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import {
   couldntRead,
@@ -55,11 +55,13 @@ import {
 import type { GithubOrigin } from "./requirements.ts";
 import { field, readJson, readRuleset } from "./ruleset-update.ts";
 
-export interface RepositoryFacts {
+interface RepositoryFacts {
   readonly private: boolean;
   readonly defaultBranch: string;
   /** GitHub says the signed-in user administers the repository. */
   readonly admin: boolean;
+  /** Its name as GitHub gives it now, which a rename changes. */
+  readonly fullName: string;
 }
 
 export interface ProtectionState {
@@ -75,10 +77,9 @@ export interface ProtectionState {
   readonly defaultSetup?: DefaultSetup | undefined;
   readonly analyses?: readonly Analysis[] | undefined;
   readonly runs?: CodeQlRuns | undefined;
-  /** The judge's ruleset's id and bypass list, when it is listed and
-   * could be read. */
-  readonly judge?:
-    { readonly id: number; readonly bypass: BypassList } | undefined;
+  /** The judge's ruleset (id, bypass list, name, enforcement), when it is
+   * listed and could be read. */
+  readonly judge?: ({ readonly id: number } & JudgeRuleset) | undefined;
   /** Setup's own `main` ruleset, when it is listed and could be read. */
   readonly mainRuleset?:
     | {
@@ -90,9 +91,11 @@ export interface ProtectionState {
   readonly effective?: readonly EffectiveRule[] | undefined;
 }
 
+/** Without the ruleset listing nothing else is read: its error, for the
+ * caller to word as a planning or a verification read. */
 export type StateRead =
   | { readonly ok: true; readonly state: ProtectionState }
-  | { readonly ok: false; readonly item: Item };
+  | { readonly ok: false; readonly listingError: string };
 
 const PAGE = 100;
 
@@ -135,14 +138,18 @@ async function readRepository(
   }
   const isPrivate = field(read.value, "private");
   const branch = field(read.value, "default_branch");
+  const fullName = field(read.value, "full_name");
   const admin = field(field(read.value, "permissions"), "admin");
-  return typeof isPrivate === "boolean" && typeof branch === "string"
+  return typeof isPrivate === "boolean" &&
+    typeof branch === "string" &&
+    typeof fullName === "string"
     ? {
         ok: true,
         value: {
           private: isPrivate,
           defaultBranch: branch,
           admin: admin === true,
+          fullName,
         },
       }
     : {
@@ -272,10 +279,7 @@ export async function readProtectionState(
   // Without the listing, setup can't tell what exists, so it asks nothing
   // and changes nothing.
   if (!listing.ok) {
-    return {
-      ok: false,
-      item: { row: "N1", text: listingUnreadable(listing.error) },
-    };
+    return { ok: false, listingError: listing.error };
   }
   const items: Item[] = [];
   const repository = kept(await readRepository(ctx, repoRoot, origin), items);
@@ -283,11 +287,10 @@ export async function readProtectionState(
   if (squash.kind === "unreadable") {
     items.push({ row: "N15", text: squash.message });
   }
-  const branch = repository?.defaultBranch;
   const onBranch =
-    branch === undefined
+    repository === undefined
       ? {}
-      : await readBranch(ctx, repoRoot, origin, branch, items);
+      : await readBranch(ctx, repoRoot, origin, repository, items);
   return {
     ok: true,
     state: {
@@ -306,9 +309,10 @@ async function readBranch(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
-  branch: string,
+  repository: RepositoryFacts,
   items: Item[],
 ): Promise<Partial<ProtectionState>> {
+  const branch = repository.defaultBranch;
   const sha = kept(await readTip(ctx, repoRoot, origin, branch), items);
   const workflows =
     sha === undefined
@@ -323,7 +327,10 @@ async function readBranch(
     languages,
     defaultSetup: kept(await readDefaultSetup(ctx, repoRoot, origin), items),
     analyses: kept(await readAnalyses(ctx, repoRoot, origin, branch), items),
-    runs: kept(await readCodeQlRuns(ctx, repoRoot, origin, branch), items),
+    runs: kept(
+      await readCodeQlRuns(ctx, repoRoot, origin, branch, repository.fullName),
+      items,
+    ),
     effective: kept(
       await readEffectiveRules(ctx, repoRoot, origin, branch),
       items,
@@ -342,19 +349,32 @@ async function readRulesets(
   const found: {
     -readonly [K in "judge" | "mainRuleset"]?: ProtectionState[K];
   } = {};
+  const listPath = `${repoPath(origin)}/rulesets`;
   const judge = listing.find((entry) => entry.name === JUDGE_RULESET_NAME);
   if (judge !== undefined && typeof judge.id !== "number") {
-    const listPath = `${repoPath(origin)}/rulesets`;
     items.push({
       row: "N2",
       text: couldntRead("the judge's ruleset", unexpectedReply(listPath)),
     });
   } else if (judge !== undefined && typeof judge.id === "number") {
-    const bypass = kept(
-      await readBypassList(ctx, repoRoot, origin, judge.id),
+    const read = kept(
+      await readJudgeRuleset(ctx, repoRoot, origin, judge.id),
       items,
     );
-    found.judge = bypass === undefined ? undefined : { id: judge.id, bypass };
+    found.judge = read === undefined ? undefined : { id: judge.id, ...read };
+  }
+  // Setup's own ruleset listed without an id can't be read, and a weak
+  // CodeQL entry in it would go unseen.
+  if (
+    listing.some(
+      (entry) =>
+        entry.name === MAIN_RULESET_NAME && typeof entry.id !== "number",
+    )
+  ) {
+    items.push({
+      row: "N2",
+      text: couldntRead("setup's `main` ruleset", unexpectedReply(listPath)),
+    });
   }
   const mainId = mainRulesetId(listing);
   if (mainId !== undefined) {

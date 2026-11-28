@@ -157,14 +157,22 @@ export async function workflowOnDefaultBranch(
     [
       "api",
       `${repoPath(origin)}/contents/${path}?ref=${encodeURIComponent(ref)}`,
-      "--silent",
+      "--jq",
+      'if type == "array" then "dir" else (.type // "") end',
     ],
     repoRoot,
   );
   if (result.code === 0) {
-    return { kind: "present" };
+    // GitHub answers 200 for a folder at the path too, and no workflow runs
+    // from a folder: only a file is the workflow.
+    const type = result.stdout.trim();
+    return type === "file"
+      ? { kind: "present" }
+      : type === ""
+        ? { kind: "unreadable", reason: "unexpected reply: no type" }
+        : { kind: "missing" };
   }
-  // `--silent` keeps the body off stdout; gh reports the status on stderr.
+  // gh reports the HTTP status on stderr.
   return /\bHTTP 404\b/.test(result.stderr)
     ? { kind: "missing" }
     : { kind: "unreadable", reason: ghError(result) };

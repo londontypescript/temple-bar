@@ -92,7 +92,9 @@ export function codeQlItems(
   }
   const accepted = step?.kind === "accepted" ? step : undefined;
   const off = defaultSetup.state === "not-configured";
-  if (off && accepted === undefined && languages.languages.length > 0) {
+  // Only a change that turned CodeQL on excuses it being off now: one that
+  // only added a language says nothing about the languages it left alone.
+  if (off && accepted?.turnedOn !== true && languages.languages.length > 0) {
     items.push({ row: "N7", text: "CodeQL code scanning is off." });
   }
   const list = scanned(state);

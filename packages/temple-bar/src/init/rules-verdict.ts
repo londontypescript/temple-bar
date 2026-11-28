@@ -255,14 +255,10 @@ export function ruleItems(
     }
   }
   const lacking: string[] = [];
+  // A removal while setup ran (N22) is no cause for the rule to be missing:
+  // it is listed here too, with where to look.
   const judgeNotMade = work?.judge === true && !made("judge");
-  if (
-    !judgeListed &&
-    !bootstrap &&
-    !judgeNotMade &&
-    !workflowRemoved &&
-    !checkRemoved
-  ) {
+  if (!judgeListed && !bootstrap && !judgeNotMade) {
     lacking.push(NAME.judge);
   }
   const blocked = notSetups || inactive;

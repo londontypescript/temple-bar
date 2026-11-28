@@ -39,6 +39,8 @@ export interface WorldAnalysis {
 }
 
 export interface GithubWorld {
+  /** The repository's name as GitHub gives it now. */
+  fullName: string;
   private: boolean;
   defaultBranch: string;
   admin: boolean;
@@ -103,7 +105,7 @@ function parsed(input: string | undefined): unknown {
   return input === undefined ? undefined : (JSON.parse(input) as unknown);
 }
 
-export function asCall(
+function asCall(
   args: readonly string[],
   input?: string,
 ): WorldCall | undefined {
@@ -137,7 +139,7 @@ function full(ruleset: WorldRuleset) {
 
 /** The rules GitHub enforces: every active branch ruleset's, then the
  * organisation's. */
-export function effectiveRules(world: GithubWorld): unknown[] {
+function effectiveRules(world: GithubWorld): unknown[] {
   return [
     ...world.rulesets
       .filter(
@@ -180,6 +182,7 @@ function read(world: GithubWorld, call: WorldCall): GhResult | undefined {
   const branch = encodeURIComponent(world.defaultBranch);
   if (rest === "") {
     return ok({
+      full_name: world.fullName,
       private: world.private,
       default_branch: world.defaultBranch,
       permissions: { admin: world.admin, push: true, pull: true },
@@ -209,9 +212,13 @@ function read(world: GithubWorld, call: WorldCall): GhResult | undefined {
       : NOT_FOUND;
   }
   if (rest.startsWith("/contents/")) {
+    // Setup asks gh for the entry's type alone (`--jq`): a file, or a
+    // folder when the path holds other files.
     const file = rest.slice("/contents/".length);
-    return call.query === `ref=${world.sha}` && world.files.includes(file)
-      ? ok({ path: file })
+    const folder = world.files.some((path) => path.startsWith(`${file}/`));
+    const type = world.files.includes(file) ? "file" : folder ? "dir" : "";
+    return call.query === `ref=${world.sha}` && type !== ""
+      ? { code: 0, stdout: `${type}\n`, stderr: "", notFound: false }
       : NOT_FOUND;
   }
   if (rest === "/languages") {
