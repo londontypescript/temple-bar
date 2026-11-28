@@ -130,7 +130,7 @@ void test("N6: `actions` added, while TypeScript arrived during the question: Ty
     defaultSetup: { state: "configured", languages: [] },
     analyses: [],
     runs: [],
-    patchRunId: 0,
+    patchRunId: 77,
     rulesets: [mainRuleset("checks"), judgeRuleset()],
   };
   const result = await protect(world, {

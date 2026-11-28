@@ -15,6 +15,7 @@ import {
   afterTsMergeWorld,
   analysis,
   finishedWorld,
+  JUDGE_ID,
   MAIN_ID,
   newOrgRepoWorld,
   protect,
@@ -23,7 +24,11 @@ import {
   TS_ALIASES,
   writeTargets,
 } from "./testing/github-world-presets.ts";
-import { ok } from "./testing/github-world.ts";
+import {
+  ok,
+  type GithubWorld,
+  type WorldCall,
+} from "./testing/github-world.ts";
 
 const P1_ALL =
   `The judge workflow (${JUDGE_WORKFLOW_PATH}) isn't on the default branch ` +
@@ -77,6 +82,47 @@ void test("F0 (b): CodeQL turned off while the question was open is never finish
     kind: "unfinished",
     items: ["CodeQL code scanning is off."],
   });
+});
+
+/** Runs `change` on the world just before the read numbered `nth` of a
+ * path ending `end`: with no question asked, the second read of any path is
+ * the verification read. */
+function before(
+  nth: number,
+  end: string,
+  change: (world: GithubWorld) => void,
+) {
+  let reads = 0;
+  return (call: WorldCall, world: GithubWorld) => {
+    if (call.method === "GET" && call.path.endsWith(end)) {
+      reads += 1;
+      if (reads === nth) change(world);
+    }
+    return undefined;
+  };
+}
+
+void test("F0 (b): finished when planned, but CodeQL turned off before the verification read, is never finished", async () => {
+  const result = await protect(finishedWorld(), {
+    override: before(2, "/code-scanning/default-setup", (world) => {
+      world.defaultSetup = { state: "not-configured", languages: [] };
+    }),
+  });
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "unfinished",
+    items: ["CodeQL code scanning is off."],
+  });
+});
+
+void test("F0 (b): finished when planned, but the judge's bypass list emptied before the verification read, is never finished", async () => {
+  const result = await protect(finishedWorld(), {
+    override: before(2, `/rulesets/${String(JUDGE_ID)}`, (world) => {
+      const judge = world.rulesets.find((entry) => entry.id === JUDGE_ID);
+      if (judge !== undefined) judge.bypass_actors = [];
+    }),
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
 });
 
 void test("P1 and P1b: a new organisation repository gets the `main` ruleset and squash defaults, CodeQL left alone, and ends pending", async () => {
