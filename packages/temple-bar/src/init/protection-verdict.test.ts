@@ -101,14 +101,49 @@ void test("F0 (c): every rule passing with no language at all still isn't finish
   });
 });
 
+const UNCONFIRMED = `Setup couldn't confirm that GitHub protection is finished. Run ${RERUN_INIT} again.`;
+
 void test("a state missing a fact finished needs, with no row for it, still isn't finished", () => {
-  const withoutJudge = { ...state(["actions"], ["actions"]), judge: undefined };
-  assert.deepEqual(protectionVerdict(withoutJudge, carried, origin), {
+  const withoutWorkflows = {
+    ...state(["actions"], ["actions"]),
+    workflows: undefined,
+  };
+  assert.deepEqual(protectionVerdict(withoutWorkflows, carried, origin), {
+    kind: "unfinished",
+    items: [UNCONFIRMED],
+  });
+});
+
+void test("an unexplained gap beside a pending item never ends 0 as pending", () => {
+  const analysing: ProtectionState = {
+    ...state(["actions", "javascript-typescript"], ["actions"]),
+    defaultSetup: {
+      state: "configured",
+      languages: ["actions", "javascript-typescript"],
+    },
+    runs: { underWay: "https://github.com/acme/widgets/actions/runs/9" },
+    workflows: undefined,
+  };
+  assert.deepEqual(protectionVerdict(analysing, carried, origin), {
     kind: "unfinished",
     items: [
-      `Setup couldn't confirm that GitHub protection is finished. Run ${RERUN_INIT} again.`,
+      UNCONFIRMED,
+      "CodeQL hasn't analysed the default branch for javascript-typescript " +
+        "yet, and its run is under way: " +
+        "https://github.com/acme/widgets/actions/runs/9. Once it has " +
+        `finished, run ${RERUN_INIT} again.`,
     ],
   });
+});
+
+void test("with no judge's ruleset, a judge's check another ruleset carries is never setup's", () => {
+  const withoutJudge = { ...state(["actions"], ["actions"]), judge: undefined };
+  const verdict = protectionVerdict(withoutJudge, carried, origin);
+  assert.equal(verdict.kind, "unfinished");
+  assert.match(
+    "items" in verdict ? (verdict.items[0] ?? "") : "",
+    /^The judge's check on the default branch doesn't come from the judge's ruleset/,
+  );
 });
 
 void test("items print problems first in row order, then pending ones; only pending items are pending", () => {

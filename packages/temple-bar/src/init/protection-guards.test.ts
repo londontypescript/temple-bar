@@ -14,7 +14,9 @@ import { couldntRead } from "./protection-items.ts";
 import { RERUN_INIT } from "./requirements.ts";
 import {
   afterSetupMergeWorld,
+  analysis,
   finishedWorld,
+  JUDGE_ID,
   judgeRuleset,
   mainRuleset,
   MAIN_ID,
@@ -262,6 +264,70 @@ void test("an entry at a workflow's path that is neither a file nor a folder is 
     items(result)[0] ?? "",
     /^Couldn't read GitHub to tell whether .*\nunexpected entry type "symlink"/,
   );
+});
+
+void test("turning CodeQL on sends only the languages the yes named, never what an off default setup still lists", async () => {
+  const world: GithubWorld = {
+    ...actionsMissing(),
+    defaultSetup: { state: "not-configured", languages: ["python"] },
+    analyses: [],
+    runs: [],
+    codeQlWorkflowId: undefined,
+    patchRunId: 5,
+  };
+  const result = await protect(world);
+  assert.match(
+    result.questions[0] ?? "",
+    /turn on CodeQL code scanning for actions and javascript-typescript/,
+  );
+  assert.deepEqual(JSON.parse(patchOf(result)?.input ?? "null"), {
+    state: "configured",
+    languages: ["actions", "javascript-typescript"],
+  });
+});
+
+const ELSEWHERE =
+  "The judge's check on the default branch doesn't come from the judge's " +
+  'ruleset, "main: the judge" (it targets another branch, or another ' +
+  "ruleset carries the check), so its bypass list isn't the one GitHub " +
+  'applies. Make "main: the judge" target the default branch under ' +
+  `Settings > Rules > Rulesets, then run ${RERUN_INIT} again.`;
+
+/** Finished, but for `actions` still being analysed, with the judge's
+ * check also carried by an organisation ruleset. */
+function analysingWithJudgeElsewhere(): GithubWorld {
+  return {
+    ...finishedWorld(),
+    analyses: [analysis("javascript-typescript")],
+    runs: [run(1), run(2, "in_progress", null, "2026-11-21T09:00:00Z")],
+    orgRules: judgeRulesetBody().rules,
+  };
+}
+
+void test("the judge's ruleset accepted but not made, its check carried elsewhere, never reads as pending", async () => {
+  const world = {
+    ...analysingWithJudgeElsewhere(),
+    rulesets: [mainRuleset("all")],
+  };
+  const result = await protect(world, {
+    override: (call) => (call.method === "POST" ? ok({ id: 1 }) : undefined),
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.equal(items(result)[0], ELSEWHERE);
+});
+
+void test("the judge's ruleset deleted while the question was open, its check carried elsewhere, never reads as pending", async () => {
+  const world = {
+    ...analysingWithJudgeElsewhere(),
+    squash: { title: "COMMIT_OR_PR_TITLE", message: "COMMIT_MESSAGES" },
+  };
+  const result = await protect(world, {
+    onQuestion: (live) => {
+      live.rulesets = live.rulesets.filter((r) => r.id !== JUDGE_ID);
+    },
+  });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.equal(items(result)[0], ELSEWHERE);
 });
 
 void test("P2a: an accepted PATCH whose reply names a run is pending before GitHub shows the change", async () => {

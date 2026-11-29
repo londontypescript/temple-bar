@@ -160,9 +160,10 @@ function runIdOf(stdout: string): number {
 }
 
 /** Reads default setup and CodeQL's runs again just before writing: the
- * user may take minutes to answer. It sends GitHub's own list as just read,
- * unchanged, plus the missing names, so a language GitHub lists (under any
- * of its names) is never dropped or renamed. */
+ * user may take minutes to answer. Adding a language sends GitHub's own
+ * list as just read, unchanged, plus the missing names, so a language
+ * GitHub lists (under any of its names) is never dropped or renamed;
+ * turning CodeQL on sends only the languages the yes named. */
 export async function changeCodeQl(
   ctx: Context,
   repoRoot: string,
@@ -220,7 +221,9 @@ export async function changeCodeQl(
     repoRoot,
     JSON.stringify({
       state: "configured",
-      languages: [...setup.value.languages, ...missing],
+      // Turning CodeQL on scans exactly what the yes named; whatever an
+      // off default setup still lists was never part of that question.
+      languages: turnedOn ? main : [...setup.value.languages, ...missing],
     }),
   );
   if (result.code !== 0) {

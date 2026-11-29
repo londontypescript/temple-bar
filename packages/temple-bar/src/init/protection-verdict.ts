@@ -86,11 +86,13 @@ function otherItems(
   if (state.judge !== undefined && state.judge.enforcement !== "active") {
     items.push({ row: "N10", text: judgeNotActive(state.judge.enforcement) });
   } else if (
-    state.judge !== undefined &&
     state.effective !== undefined &&
     findJudgeRuleProblem(state.effective) === undefined &&
     !fromJudgeRuleset(state)
   ) {
+    // With no judge's ruleset at all (one GitHub accepted but didn't make,
+    // or one deleted while setup ran), whatever ruleset carries the check
+    // has a bypass list setup can't see either.
     items.push({ row: "N10", text: JUDGE_ELSEWHERE });
   }
   if (bypass?.kind === "hidden") {
@@ -129,50 +131,65 @@ function otherItems(
   return items;
 }
 
-/** Every condition finished needs, checked directly, so a state no row
- * describes still can't read as finished. Returns the languages analysed,
- * or undefined. */
-function finishedLanguages(
+/** Everything finished needs except CodeQL's analyses and what the judge
+ * workflow's absence excuses (`bootstrap`): the conditions no pending state
+ * ever excuses. Checked directly, so a state no row describes can't end 0,
+ * whether as finished or as pending beside another pending item. */
+function soundApartFromPending(
+  state: ProtectionState,
+  bootstrap: boolean,
+): boolean {
+  const rules = state.effective;
+  const own = state.mainRuleset?.rules ?? [];
+  if (rules === undefined || state.workflows === undefined) {
+    return false;
+  }
+  const judge = state.judge;
+  const judgeSound = bootstrap
+    ? findJudgeRuleProblem(rules)?.kind === "missing"
+    : judge?.enforcement === "active" &&
+      fromJudgeRuleset(state) &&
+      matchesSetup(judge.bypass) &&
+      findJudgeRuleProblem(rules) === undefined;
+  const codeQlRule = findCodeScanningProblem(rules);
+  return (
+    judgeSound &&
+    state.repository?.private === false &&
+    findRulesetProblems(rules).length === 0 &&
+    REQUIRED_CHECKS.every(
+      (check) =>
+        contextIsRequired(rules, check.context) ||
+        (bootstrap && state.workflows?.[check.path]?.kind === "missing"),
+    ) &&
+    (codeQlRule === undefined ||
+      (codeQlRule.kind === "missing" && state.analyses?.length === 0)) &&
+    (!requiresCodeQl(own) || findCodeScanningProblem(own) === undefined) &&
+    state.squash.kind === "set"
+  );
+}
+
+/** The languages CodeQL has analysed, when it has analysed every one it
+ * must (never none), with its default setup on; else undefined. */
+function analysedLanguages(
   state: ProtectionState,
 ): readonly string[] | undefined {
-  const rules = state.effective;
   const languages = languagesToAnalyse(state);
-  const workflows = [
-    JUDGE_WORKFLOW_PATH,
-    ...REQUIRED_CHECKS.map((c) => c.path),
-  ];
-  const own = state.mainRuleset?.rules ?? [];
-  const sound =
-    rules !== undefined &&
-    findRulesetProblems(rules).length === 0 &&
-    findJudgeRuleProblem(rules) === undefined &&
-    findCodeScanningProblem(rules) === undefined &&
-    REQUIRED_CHECKS.every((check) => contextIsRequired(rules, check.context)) &&
-    (!requiresCodeQl(own) || findCodeScanningProblem(own) === undefined);
-  const analysed =
-    languages !== undefined &&
+  const { defaultSetup, analyses, runs } = state;
+  return languages !== undefined &&
     languages.length > 0 &&
-    state.defaultSetup?.state === "configured" &&
+    defaultSetup?.state === "configured" &&
     state.languages?.unsure === false &&
-    state.analyses !== undefined &&
-    state.runs !== undefined &&
+    analyses !== undefined &&
+    runs !== undefined &&
     languages.every(
       (language) =>
         languageStatus(
           language,
-          isCovered(state.defaultSetup?.languages ?? [], language),
-          state.analyses ?? [],
-          state.runs ?? {},
+          isCovered(defaultSetup.languages, language),
+          analyses,
+          runs,
         ).kind === "analysed",
-    );
-  return sound &&
-    analysed &&
-    state.repository?.private === false &&
-    workflows.every((path) => state.workflows?.[path]?.kind === "present") &&
-    state.judge?.enforcement === "active" &&
-    fromJudgeRuleset(state) &&
-    matchesSetup(state.judge.bypass) &&
-    state.squash.kind === "set"
+    )
     ? languages
     : undefined;
 }
@@ -190,8 +207,17 @@ export function protectionVerdict(
     ...codeQlItems(state, carried.codeQl, rules.bootstrap),
     ...otherItems(state, carried, origin),
   ];
-  const languages = finishedLanguages(state);
-  if (items.length === 0 && languages !== undefined) {
+  const languages = analysedLanguages(state);
+  const workflows = [
+    JUDGE_WORKFLOW_PATH,
+    ...REQUIRED_CHECKS.map((c) => c.path),
+  ];
+  if (
+    items.length === 0 &&
+    languages !== undefined &&
+    soundApartFromPending(state, false) &&
+    workflows.every((path) => state.workflows?.[path]?.kind === "present")
+  ) {
     return { kind: "finished", languages };
   }
   if (items.length === 0) {
@@ -202,12 +228,20 @@ export function protectionVerdict(
           ? "CodeQL has no language to analyse on the default branch, so " +
             "setup can't tell that it covers it. Check its setup under " +
             `Settings > Advanced Security, then run ${RERUN_INIT} again.`
-          : "Setup couldn't confirm that GitHub protection is finished. " +
-            `Run ${RERUN_INIT} again.`,
+          : UNCONFIRMED,
     });
+  } else if (
+    items.every(isPending) &&
+    !soundApartFromPending(state, rules.bootstrap)
+  ) {
+    items.push({ row: "N6", text: UNCONFIRMED });
   }
   return unfinishedOrPending(items);
 }
+
+const UNCONFIRMED =
+  "Setup couldn't confirm that GitHub protection is finished. " +
+  `Run ${RERUN_INIT} again.`;
 
 /** The verdict once the listing itself couldn't be read, or any list of
  * items. */
