@@ -159,9 +159,9 @@ for (const [what, stderr] of [
     assert.equal(result.outcome.verdict.kind, "unfinished");
     assert.equal(
       items(result)[0],
-      "Couldn't read GitHub to tell whether " +
-        ".github/workflows/temple-bar-judge.yml is on the default branch, so " +
-        `setup didn't require the judge's check:\n${stderr}\nRun ` +
+      "Couldn't read .github/workflows/temple-bar-judge.yml from GitHub, so " +
+        "setup can't tell whether protection is finished:\n" +
+        `.github/workflows/temple-bar-judge.yml: ${stderr}\nRun ` +
         "`pnpm exec temple-bar init` again once GitHub answers.",
     );
     assert.deepEqual(writeTargets(result), []);

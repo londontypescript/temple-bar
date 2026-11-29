@@ -262,7 +262,7 @@ void test("an entry at a workflow's path that is neither a file nor a folder is 
   assert.equal(result.outcome.verdict.kind, "unfinished");
   assert.match(
     items(result)[0] ?? "",
-    /^Couldn't read GitHub to tell whether .*\nunexpected entry type "symlink"/,
+    /^Couldn't read \.github\/workflows\/temple-bar-judge\.yml from GitHub.*\n.*unexpected entry type "symlink"/,
   );
 });
 

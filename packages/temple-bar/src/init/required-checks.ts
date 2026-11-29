@@ -3,7 +3,10 @@
 // that adds it. The checks go in setup's `main` ruleset, with no bypass.
 
 import type { Context } from "../context.ts";
-import { GITHUB_ACTIONS_APP_ID } from "../judge/workflow.ts";
+import {
+  GITHUB_ACTIONS_APP_ID,
+  JUDGE_WORKFLOW_PATH,
+} from "../judge/workflow.ts";
 import { withCodeQl } from "./code-scanning.ts";
 import type { RulesetRule } from "./github-ruleset.ts";
 import { ghError, repoPath } from "./protection-items.ts";
@@ -28,6 +31,12 @@ export const REQUIRED_CHECKS = [
 ] as const;
 
 export type RequiredCheck = (typeof REQUIRED_CHECKS)[number];
+
+/** The three workflows setup writes and protection depends on. */
+export const SETUP_WORKFLOWS = [
+  JUDGE_WORKFLOW_PATH,
+  ...REQUIRED_CHECKS.map((check) => check.path),
+];
 
 /** The checks by name: `the "temple-bar gate" check`, or both. */
 function named(checks: readonly RequiredCheck[]): string {
@@ -179,13 +188,6 @@ export async function workflowOnDefaultBranch(
   return /\bHTTP 404\b/.test(result.stderr)
     ? { kind: "missing" }
     : { kind: "unreadable", reason: ghError(result) };
-}
-
-export function unreadableChecks(reasons: readonly string[]): string {
-  return (
-    "Couldn't read GitHub, so setup didn't require any check that depends " +
-    `on this:\n${reasons.join("\n")}\nRun ${RERUN_INIT} again once GitHub answers.`
-  );
 }
 
 /** Setup's own `main` ruleset, switched off or only evaluating: it enforces

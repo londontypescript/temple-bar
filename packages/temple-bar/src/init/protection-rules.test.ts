@@ -206,17 +206,17 @@ void test("N17c: the gate and title checks listed loosely in a ruleset setup did
     ...finishedWorld(),
     rulesets: [project, judgeRuleset()],
   });
-  assert.equal(result.outcome.verdict.kind, "unfinished");
-  assert.equal(items(result).length, 2);
-  assert.equal(
-    items(result)[0],
-    'The "temple-bar gate" check is required more loosely than setup ' +
-      "requires it: it must come from GitHub Actions, on branches up to date " +
-      "before merging. Edit it by hand:\nOn GitHub, under Settings > Rules > " +
-      "Rulesets, edit the `main` ruleset so that it:\n  - requires the status " +
-      'check "temple-bar gate" from GitHub Actions\n  - requires branches to ' +
-      "be up to date before merging",
-  );
+  const loosely = (check: string) =>
+    `The "${check}" check is required more loosely than setup requires it: ` +
+    "it must come from GitHub Actions, on branches up to date before " +
+    "merging. Edit it by hand:\nOn GitHub, under Settings > Rules > " +
+    "Rulesets, edit the `main` ruleset so that it:\n  - requires the status " +
+    `check "${check}" from GitHub Actions\n  - requires branches to be up ` +
+    "to date before merging";
+  unfinished(result, [
+    loosely("temple-bar gate"),
+    loosely("temple-bar pr-title"),
+  ]);
 });
 
 void test("N17d: checks GitHub accepted but didn't apply aren't excused by the judge still waiting for its workflow", async () => {

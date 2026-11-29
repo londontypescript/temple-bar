@@ -1,13 +1,12 @@
 // The verdict's finished and pending rows, through the stateful fake: the
 // only states setup ends 0 in are finished, the judge workflow not on the
-// default branch yet (P1, P1b), and CodeQL not having analysed yet (P2a to
-// P2c). Each test asserts the row's exact item and the writes.
+// default branch yet, and CodeQL not having analysed yet. Each test
+// asserts the row's exact item and the writes.
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { JUDGE_WORKFLOW_PATH } from "../judge/workflow.ts";
-import { NOTHING_TO_SCAN } from "./codeql-verdict.ts";
 import { finishedLine } from "./protection-verdict.ts";
 import { RERUN_INIT } from "./requirements.ts";
 import {
@@ -29,6 +28,12 @@ import {
   type GithubWorld,
   type WorldCall,
 } from "./testing/github-world.ts";
+
+const NOTHING_TO_SCAN =
+  "CodeQL has nothing to scan on the default branch yet (no workflows, " +
+  "TypeScript or JavaScript), so setup left it alone. Once setup's pull " +
+  "request has merged, run `pnpm exec temple-bar init` again to set the " +
+  "languages it scans.";
 
 const P1_ALL =
   `The judge workflow (${JUDGE_WORKFLOW_PATH}) isn't on the default branch ` +
@@ -266,8 +271,14 @@ void test("two exit-0 states at once stay pending, with both items", async () =>
     runs: [run(2, "in_progress", null, "2026-11-21T09:00:00Z")],
   };
   const result = await protect(world);
-  const verdict = result.outcome.verdict;
-  assert.equal(verdict.kind, "pending");
-  assert.equal("items" in verdict ? verdict.items.length : 0, 2);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [
+      P1_ALL,
+      "CodeQL hasn't analysed the default branch for javascript-typescript " +
+        `yet, and its run is under way: ${RUN_URL}2. Once it has finished, ` +
+        `run ${RERUN_INIT} again.`,
+    ],
+  });
   assert.equal(result.world.rulesets[0]?.id, MAIN_ID);
 });

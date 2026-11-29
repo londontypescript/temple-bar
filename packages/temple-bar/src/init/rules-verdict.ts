@@ -25,7 +25,7 @@ import {
 } from "./github-ruleset.ts";
 import type { PutBack } from "./judge-bypass.ts";
 import { MANUAL_JUDGE_RULESET_STEPS } from "./judge-ruleset.ts";
-import { listed, type Item } from "./protection-items.ts";
+import { listed, lowerFirst, type Item } from "./protection-items.ts";
 import type { ProtectionWork } from "./protection-question.ts";
 import type { ProtectionState } from "./protection-state.ts";
 import type { StepId } from "./protection-steps.ts";
@@ -65,10 +65,6 @@ export function judgeCheckListed(rules: readonly EffectiveRule[]): boolean {
   return findJudgeRuleProblem(rules)?.kind !== "missing";
 }
 
-function lowerFirst(text: string): string {
-  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
-}
-
 const NAME = {
   judge: "the judge's check",
   check: (check: RequiredCheck) => `the "${check.context}" check`,
@@ -76,7 +72,8 @@ const NAME = {
 };
 
 /** The rows about the rules GitHub enforces and the workflows behind
- * them. Returns the items, and whether P1 applies. */
+ * them. Returns the items, and whether the judge workflow's absence is
+ * still the bootstrap state (not a removal while setup ran). */
 export function ruleItems(
   state: ProtectionState,
   carried: Carried,
@@ -255,7 +252,7 @@ export function ruleItems(
     }
   }
   const lacking: string[] = [];
-  // A removal while setup ran (N22) is no cause for the rule to be missing:
+  // A removal while setup ran is no cause for the rule to be missing:
   // it is listed here too, with where to look.
   const judgeNotMade = work?.judge === true && !made("judge");
   if (!judgeListed && !bootstrap && !judgeNotMade) {

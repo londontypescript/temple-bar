@@ -15,13 +15,8 @@
 //   this one rule, and only this one: the `main` ruleset stays with nobody
 //   allowed past it.
 
-import {
-  GITHUB_ACTIONS_APP_ID,
-  JUDGE_CHECK,
-  JUDGE_WORKFLOW_PATH,
-} from "../judge/workflow.ts";
+import { GITHUB_ACTIONS_APP_ID, JUDGE_CHECK } from "../judge/workflow.ts";
 import type { RulesetBody } from "./github-ruleset.ts";
-import { RERUN_INIT } from "./requirements.ts";
 
 export const JUDGE_RULESET_NAME = "main: the judge";
 
@@ -72,14 +67,4 @@ interface NamedRuleset {
 /** Best-effort, by name: setup is what creates it, under this name. */
 export function hasJudgeRuleset(rulesets: readonly NamedRuleset[]): boolean {
   return rulesets.some((entry) => entry.name === JUDGE_RULESET_NAME);
-}
-
-/** Setup can't tell whether requiring the judge's check would block every
- * pull request, so it requires nothing and ends non-zero. */
-export function judgeUnreadable(reason: string): string {
-  return (
-    `Couldn't read GitHub to tell whether ${JUDGE_WORKFLOW_PATH} is on the ` +
-    "default branch, so setup didn't require the judge's check:\n" +
-    `${reason}\nRun ${RERUN_INIT} again once GitHub answers.`
-  );
 }

@@ -27,6 +27,7 @@ import {
   failedRead,
   ghError,
   listed,
+  lowerFirst,
   repoPath,
   unexpectedReply,
   unreadableMessage,
@@ -86,11 +87,12 @@ export async function readDefaultSetup(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
+  message: (reason: string) => string = unreadableMessage,
 ): Promise<Read<DefaultSetup>> {
   const path = `${repoPath(origin)}/code-scanning/default-setup`;
   const read = await readJson(ctx, repoRoot, path);
   if (!read.ok) {
-    return failedRead("N1", unreadableMessage(read.error));
+    return failedRead("N1", message(read.error));
   }
   const state = field(read.value, "state");
   const languages = field(read.value, "languages");
@@ -98,7 +100,7 @@ export async function readDefaultSetup(
     Array.isArray(languages) &&
     languages.every((name) => typeof name === "string")
     ? { ok: true, value: { state, languages } }
-    : failedRead("N2", unreadableMessage(unexpectedReply(path)));
+    : failedRead("N2", message(unexpectedReply(path)));
 }
 
 /** What setup offers for default setup: turning it on, or adding the
@@ -241,10 +243,6 @@ export async function changeCodeQl(
     added,
     runId: runIdOf(result.stdout),
   };
-}
-
-function lowerFirst(text: string): string {
-  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
 function toolsIn(rule: RulesetRule): unknown[] {

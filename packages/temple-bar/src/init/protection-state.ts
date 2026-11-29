@@ -15,7 +15,6 @@ import {
   isEffectiveRuleList,
   type EffectiveRule,
 } from "../gate/ruleset-compare.ts";
-import { JUDGE_WORKFLOW_PATH } from "../judge/workflow.ts";
 import {
   readAnalyses,
   readCodeQlRuns,
@@ -37,9 +36,11 @@ import {
   type RulesetSummary,
 } from "./github-ruleset.ts";
 import { readJudgeRuleset, type JudgeRuleset } from "./judge-bypass.ts";
-import { judgeUnreadable, JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import {
   couldntRead,
+  fullPage,
+  PAGE,
   repoPath,
   unexpectedReply,
   type Item,
@@ -47,8 +48,7 @@ import {
 } from "./protection-items.ts";
 import { readSquashDefaults, type SquashDefaults } from "./repo-settings.ts";
 import {
-  REQUIRED_CHECKS,
-  unreadableChecks,
+  SETUP_WORKFLOWS,
   workflowOnDefaultBranch,
   type WorkflowRead,
 } from "./required-checks.ts";
@@ -96,8 +96,6 @@ export interface ProtectionState {
 export type StateRead =
   | { readonly ok: true; readonly state: ProtectionState }
   | { readonly ok: false; readonly listingError: string };
-
-const PAGE = 100;
 
 /** The default branch's tip, or "empty" for a repository with no commits. */
 async function readTip(
@@ -182,21 +180,11 @@ async function readEffectiveRules(
       item: { row: "N2", text: couldntRead(what, unexpectedReply(path)) },
     };
   }
-  return read.value.length >= PAGE
-    ? {
-        ok: false,
-        item: {
-          row: "N19",
-          text: couldntRead(
-            what,
-            `GitHub listed ${String(PAGE)} rules, the most one read returns, so the list may be incomplete`,
-          ),
-        },
-      }
-    : { ok: true, value: read.value };
+  const cut = fullPage("rules", read.value.length);
+  return cut === undefined
+    ? { ok: true, value: read.value }
+    : { ok: false, item: { row: "N19", text: couldntRead(what, cut) } };
 }
-
-const WORKFLOWS = [JUDGE_WORKFLOW_PATH, ...REQUIRED_CHECKS.map((c) => c.path)];
 
 /** The three workflows at `sha`; all absent in an empty repository. */
 async function readWorkflows(
@@ -207,24 +195,32 @@ async function readWorkflows(
   items: Item[],
 ): Promise<Record<string, WorkflowRead>> {
   const reads: Record<string, WorkflowRead> = {};
-  for (const path of WORKFLOWS) {
+  for (const path of SETUP_WORKFLOWS) {
     reads[path] =
       sha === ""
         ? { kind: "missing" }
         : await workflowOnDefaultBranch(ctx, repoRoot, origin, path, sha);
   }
-  const judge = reads[JUDGE_WORKFLOW_PATH];
-  if (judge?.kind === "unreadable") {
-    items.push({ row: "N1", text: judgeUnreadable(judge.reason) });
-  }
-  const checks = REQUIRED_CHECKS.flatMap((check) => {
-    const read = reads[check.path];
-    return read?.kind === "unreadable" ? [`${check.path}: ${read.reason}`] : [];
-  });
-  if (checks.length > 0) {
-    items.push({ row: "N1", text: unreadableChecks(checks) });
+  // Only the verification read's failures are ever shown, and by then setup
+  // may have changed what it couldn't read, so it says only that it can't
+  // tell.
+  const failed = Object.entries(reads).flatMap(([path, read]) =>
+    read.kind === "unreadable" ? [[path, `${path}: ${read.reason}`]] : [],
+  );
+  if (failed.length > 0) {
+    const [paths, reasons] = [failed.map(([p]) => p), failed.map(([, r]) => r)];
+    items.push({
+      row: "N1",
+      text: couldntRead(paths.join(" and "), reasons.join("\n")),
+    });
   }
   return reads;
+}
+
+/** The verification read's wording for a CodeQL read that failed: by then
+ * setup may have changed CodeQL, so it says only that setup can't tell. */
+function cantTellCodeQl(reason: string): string {
+  return couldntRead("CodeQL's state", reason);
 }
 
 /** Keeps a read's value, or records its item and gives undefined. */
@@ -325,8 +321,14 @@ async function readBranch(
   return {
     workflows,
     languages,
-    defaultSetup: kept(await readDefaultSetup(ctx, repoRoot, origin), items),
-    analyses: kept(await readAnalyses(ctx, repoRoot, origin, branch), items),
+    defaultSetup: kept(
+      await readDefaultSetup(ctx, repoRoot, origin, cantTellCodeQl),
+      items,
+    ),
+    analyses: kept(
+      await readAnalyses(ctx, repoRoot, origin, branch, cantTellCodeQl),
+      items,
+    ),
     runs: kept(
       await readCodeQlRuns(ctx, repoRoot, origin, branch, repository.fullName),
       items,
@@ -387,7 +389,7 @@ async function readRulesets(
       };
     } else {
       items.push({
-        row: "N1",
+        row: read.error.startsWith("unexpected reply from") ? "N2" : "N1",
         text: couldntRead("setup's `main` ruleset", read.error),
       });
     }

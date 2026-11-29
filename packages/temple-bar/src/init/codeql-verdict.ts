@@ -35,7 +35,7 @@ function scanned(state: ProtectionState): readonly string[] {
     : [];
 }
 
-export const NOTHING_TO_SCAN =
+const NOTHING_TO_SCAN =
   "CodeQL has nothing to scan on the default branch yet (no workflows, " +
   "TypeScript or JavaScript), so setup left it alone. Once setup's pull " +
   `request has merged, run ${RERUN_INIT} again to set the languages it scans.`;
@@ -65,8 +65,8 @@ class Rows {
   }
 }
 
-/** The CodeQL rows. `nothingToScan` is P1b: the judge workflow isn't on
- * the branch yet and neither is anything CodeQL scans. */
+/** The CodeQL rows. `bootstrap`: the judge workflow isn't on the default
+ * branch yet, so nothing for CodeQL to scan there is only pending. */
 export function codeQlItems(
   state: ProtectionState,
   step: CodeQlStep | undefined,

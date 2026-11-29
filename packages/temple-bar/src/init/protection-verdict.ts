@@ -14,7 +14,6 @@
 import { findCodeScanningProblem } from "../gate/code-scanning-rule.ts";
 import { findJudgeRuleProblem } from "../gate/judge-ruleset.ts";
 import { findRulesetProblems } from "../gate/ruleset-compare.ts";
-import { JUDGE_WORKFLOW_PATH } from "../judge/workflow.ts";
 import { isCovered, languageStatus } from "./codeql-analyses.ts";
 import { codeQlItems, languagesToAnalyse } from "./codeql-verdict.ts";
 import { requiresCodeQl } from "./code-scanning.ts";
@@ -34,7 +33,11 @@ import {
 } from "./protection-items.ts";
 import type { ProtectionState } from "./protection-state.ts";
 import { manualSquashDefaultsSteps } from "./repo-settings.ts";
-import { contextIsRequired, REQUIRED_CHECKS } from "./required-checks.ts";
+import {
+  contextIsRequired,
+  REQUIRED_CHECKS,
+  SETUP_WORKFLOWS,
+} from "./required-checks.ts";
 import { field } from "./ruleset-update.ts";
 import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
@@ -208,15 +211,11 @@ export function protectionVerdict(
     ...otherItems(state, carried, origin),
   ];
   const languages = analysedLanguages(state);
-  const workflows = [
-    JUDGE_WORKFLOW_PATH,
-    ...REQUIRED_CHECKS.map((c) => c.path),
-  ];
   if (
     items.length === 0 &&
     languages !== undefined &&
     soundApartFromPending(state, false) &&
-    workflows.every((path) => state.workflows?.[path]?.kind === "present")
+    SETUP_WORKFLOWS.every((path) => state.workflows?.[path]?.kind === "present")
   ) {
     return { kind: "finished", languages };
   }

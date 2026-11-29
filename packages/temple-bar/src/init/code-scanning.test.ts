@@ -284,8 +284,8 @@ void test("CodeQL's state unreadable: the rulesets still go ahead, and setup end
   assert.equal(result.outcome.verdict.kind, "unfinished");
   assert.equal(
     items(result)[0],
-    "Couldn't read CodeQL's state from GitHub, so setup didn't turn it on " +
-      "or require it:\ngh: Bad credentials (HTTP 401)\nRun " +
+    "Couldn't read CodeQL's state from GitHub, so setup can't tell whether " +
+      "protection is finished:\ngh: Bad credentials (HTTP 401)\nRun " +
       `${RERUN_INIT} again once GitHub answers.`,
   );
 });

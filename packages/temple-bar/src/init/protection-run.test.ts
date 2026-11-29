@@ -83,7 +83,7 @@ const READS: readonly (readonly [
     "setup's `main` ruleset",
     (c) => c.path.endsWith(`/rulesets/${String(MAIN_ID)}`),
     ok({}),
-    "unexpected ruleset reply",
+    "unexpected reply from repos/acme/widgets/rulesets/42",
   ],
 ];
 
@@ -252,10 +252,14 @@ void test("N18: a weak CodeQL entry and a changed bypass list are both listed, i
     { ...judgeRuleset(), bypass_actors: [] },
   ];
   const result = await protect(world);
-  assert.equal(items(result).length, 2);
-  assert.match(
-    items(result)[0] ?? "",
-    /^The default branch requires CodeQL's results more loosely/,
-  );
-  assert.equal(items(result)[1], differs("nobody"));
+  assert.deepEqual(items(result), [
+    "The default branch requires CodeQL's results more loosely than setup " +
+      'does: CodeQL\'s results must block a merge on alerts_threshold "errors" ' +
+      'or stricter and security_alerts_threshold "high_or_higher" or stricter. ' +
+      "Setup never changes an existing CodeQL entry. To fix it by hand:\nOn " +
+      "GitHub, under Settings > Rules > Rulesets, edit the `main` ruleset so " +
+      "that it:\n  - requires code scanning results from CodeQL, blocking a " +
+      'merge on\n    alerts at "Errors" and security alerts at "High or higher"',
+    differs("nobody"),
+  ]);
 });

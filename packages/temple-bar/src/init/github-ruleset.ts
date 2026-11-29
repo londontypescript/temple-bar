@@ -7,6 +7,7 @@
 
 import type { Context } from "../context.ts";
 import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import { fullPage, PAGE } from "./protection-items.ts";
 import { RERUN_INIT } from "./requirements.ts";
 
 export const MAIN_RULESET_NAME = "main: pull requests only";
@@ -66,9 +67,6 @@ export type RulesetListing =
   | { readonly ok: true; readonly rulesets: RulesetSummary[] }
   | { readonly ok: false; readonly error: string };
 
-/** The most rulesets one read returns. */
-const PAGE = 100;
-
 /** The rulesets GitHub already has. A listing that can't be read is never
  * taken as empty: setup would offer to create rulesets that may already
  * exist, or call the repository protected without having looked. A full
@@ -93,12 +91,10 @@ export async function listRulesets(
   if (!isRulesetSummaryArray(parsed)) {
     return { ok: false, error: `unexpected reply from ${page}` };
   }
-  return parsed.length >= PAGE
-    ? {
-        ok: false,
-        error: `GitHub listed ${String(PAGE)} rulesets, the most one read returns, so the list may be incomplete`,
-      }
-    : { ok: true, rulesets: parsed };
+  const cut = fullPage("rulesets", parsed.length);
+  return cut === undefined
+    ? { ok: true, rulesets: parsed }
+    : { ok: false, error: cut };
 }
 
 export function listingUnreadable(error: string): string {

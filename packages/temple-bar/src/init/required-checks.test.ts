@@ -162,8 +162,8 @@ void test("a 404 only on stdout is not GitHub's not-found: setup fails rather th
   assert.equal(result.outcome.verdict.kind, "unfinished");
   assert.equal(
     items(result)[0],
-    "Couldn't read GitHub, so setup didn't require any check that depends " +
-      `on this:\n${PR_TITLE_WORKFLOW_PATH}: HTTP 502\nRun ${RERUN_INIT} ` +
+    `Couldn't read ${PR_TITLE_WORKFLOW_PATH} from GitHub, so setup can't tell ` +
+      `whether protection is finished:\n${PR_TITLE_WORKFLOW_PATH}: HTTP 502\nRun ${RERUN_INIT} ` +
       "again once GitHub answers.",
   );
 });
@@ -287,8 +287,8 @@ void test("an unreadable workflow is a setup failure, never a waiting success or
   assert.equal(result.outcome.verdict.kind, "unfinished");
   assert.equal(
     items(result)[0],
-    "Couldn't read GitHub, so setup didn't require any check that depends " +
-      `on this:\n${GATE_WORKFLOW_PATH}: gh: server error (HTTP 500)\nRun ` +
+    `Couldn't read ${GATE_WORKFLOW_PATH} from GitHub, so setup can't tell ` +
+      `whether protection is finished:\n${GATE_WORKFLOW_PATH}: gh: server error (HTTP 500)\nRun ` +
       `${RERUN_INIT} again once GitHub answers.`,
   );
   assert.deepEqual(writeTargets(result), []);

@@ -15,6 +15,8 @@ import {
 } from "./codeql-languages.ts";
 import {
   couldntRead,
+  fullPage,
+  PAGE,
   failedRead,
   repoPath,
   unexpectedReply,
@@ -53,14 +55,13 @@ function time(value: unknown): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-const PAGE = 100;
-
 /** The default branch's CodeQL analyses, newest first. */
 export async function readAnalyses(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
   branch: string,
+  message: (reason: string) => string = unreadableMessage,
 ): Promise<Read<Analysis[]>> {
   const ref = encodeURIComponent(`refs/heads/${branch}`);
   const path =
@@ -70,7 +71,7 @@ export async function readAnalyses(
   if (!read.ok) {
     return isNoAnalysis(read.error)
       ? { ok: true, value: [] }
-      : failedRead("N1", unreadableMessage(read.error));
+      : failedRead("N1", message(read.error));
   }
   const entries: unknown[] = Array.isArray(read.value) ? read.value : [];
   const analyses = entries.map((entry) => {
@@ -86,7 +87,7 @@ export async function readAnalyses(
   return Array.isArray(read.value) &&
     analyses.every((entry) => entry !== undefined)
     ? { ok: true, value: analyses }
-    : failedRead("N2", unreadableMessage(unexpectedReply(path)));
+    : failedRead("N2", message(unexpectedReply(path)));
 }
 
 /** Where GitHub lists the workflow behind CodeQL's default setup. */
@@ -99,12 +100,6 @@ const UNDER_WAY = new Set([
   "requested",
   "pending",
 ]);
-
-function fullPage(what: string, count: number): string | undefined {
-  return count >= PAGE
-    ? `GitHub listed ${String(PAGE)} ${what}, the most one read returns, so the list may be incomplete`
-    : undefined;
-}
 
 interface Run {
   readonly status: string;
