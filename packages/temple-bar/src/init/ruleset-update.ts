@@ -79,7 +79,12 @@ export async function readRuleset(
   const rules = rulesFrom(field(current.value, "rules"));
   return rules === undefined
     ? { ok: false, error: `unexpected reply from ${rulesetPath(origin, id)}` }
-    : { ok: true, rules, enforcement: field(current.value, "enforcement") };
+    : typeof field(current.value, "enforcement") === "string"
+      ? { ok: true, rules, enforcement: field(current.value, "enforcement") }
+      : {
+          ok: false,
+          error: `unexpected reply from ${rulesetPath(origin, id)}`,
+        };
 }
 
 /** Applies all planned additions in one write, keeping the other rules.

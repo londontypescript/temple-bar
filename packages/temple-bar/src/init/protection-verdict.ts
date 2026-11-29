@@ -39,7 +39,7 @@ import {
   SETUP_WORKFLOWS,
 } from "./required-checks.ts";
 import { field } from "./ruleset-update.ts";
-import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import { hasJudgeRuleset, JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
 import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
 import { ruleItems, type Carried } from "./rules-verdict.ts";
 
@@ -77,6 +77,11 @@ const JUDGE_ELSEWHERE =
   `applies. Make "${JUDGE_RULESET_NAME}" target the default branch under ` +
   `Settings > Rules > Rulesets, then run ${RERUN_INIT} again.`;
 
+const JUDGE_MISSING =
+  "The judge's check on the default branch comes from another ruleset, and " +
+  `the judge's ruleset, "${JUDGE_RULESET_NAME}", is missing, so setup can't ` +
+  `tell who can merge past the judge. Run ${RERUN_INIT} again to create it.`;
+
 function otherItems(
   state: ProtectionState,
   carried: Carried,
@@ -95,8 +100,14 @@ function otherItems(
   ) {
     // With no judge's ruleset at all (one GitHub accepted but didn't make,
     // or one deleted while setup ran), whatever ruleset carries the check
-    // has a bypass list setup can't see either.
-    items.push({ row: "N10", text: JUDGE_ELSEWHERE });
+    // has a bypass list setup can't see either. A judge's ruleset that is
+    // listed but couldn't be read is its read's item, not this.
+    const listed = hasJudgeRuleset(state.listing);
+    if (state.judge !== undefined) {
+      items.push({ row: "N10", text: JUDGE_ELSEWHERE });
+    } else if (!listed) {
+      items.push({ row: "N10", text: JUDGE_MISSING });
+    }
   }
   if (bypass?.kind === "hidden") {
     items.push({ row: "N20", text: BYPASS_HIDDEN });
@@ -164,6 +175,12 @@ function soundApartFromPending(
         contextIsRequired(rules, check.context) ||
         (bootstrap && state.workflows?.[check.path]?.kind === "missing"),
     ) &&
+    // Every workflow read, as there; or not there yet, only while the judge
+    // workflow's absence is still the bootstrap state.
+    SETUP_WORKFLOWS.every((path) => {
+      const kind = state.workflows?.[path]?.kind;
+      return kind === "present" || (bootstrap && kind === "missing");
+    }) &&
     (codeQlRule === undefined ||
       (codeQlRule.kind === "missing" && state.analyses?.length === 0)) &&
     (!requiresCodeQl(own) || findCodeScanningProblem(own) === undefined) &&

@@ -286,12 +286,10 @@ void test("turning CodeQL on sends only the languages the yes named, never what 
   });
 });
 
-const ELSEWHERE =
-  "The judge's check on the default branch doesn't come from the judge's " +
-  'ruleset, "main: the judge" (it targets another branch, or another ' +
-  "ruleset carries the check), so its bypass list isn't the one GitHub " +
-  'applies. Make "main: the judge" target the default branch under ' +
-  `Settings > Rules > Rulesets, then run ${RERUN_INIT} again.`;
+const MISSING =
+  "The judge's check on the default branch comes from another ruleset, and " +
+  `the judge's ruleset, "main: the judge", is missing, so setup can't ` +
+  `tell who can merge past the judge. Run ${RERUN_INIT} again to create it.`;
 
 /** Finished, but for `actions` still being analysed, with the judge's
  * check also carried by an organisation ruleset. */
@@ -313,7 +311,7 @@ void test("the judge's ruleset accepted but not made, its check carried elsewher
     override: (call) => (call.method === "POST" ? ok({ id: 1 }) : undefined),
   });
   assert.equal(result.outcome.verdict.kind, "unfinished");
-  assert.equal(items(result)[0], ELSEWHERE);
+  assert.equal(items(result)[0], MISSING);
 });
 
 void test("the judge's ruleset deleted while the question was open, its check carried elsewhere, never reads as pending", async () => {
@@ -327,7 +325,7 @@ void test("the judge's ruleset deleted while the question was open, its check ca
     },
   });
   assert.equal(result.outcome.verdict.kind, "unfinished");
-  assert.equal(items(result)[0], ELSEWHERE);
+  assert.equal(items(result)[0], MISSING);
 });
 
 void test("P2a: an accepted PATCH whose reply names a run is pending before GitHub shows the change", async () => {

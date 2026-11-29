@@ -122,7 +122,9 @@ void test("an unexplained gap beside a pending item never ends 0 as pending", ()
       languages: ["actions", "javascript-typescript"],
     },
     runs: { underWay: "https://github.com/acme/widgets/actions/runs/9" },
-    workflows: undefined,
+    // Read in part: the gate workflow's entry is absent, though its check
+    // is required.
+    workflows: { [JUDGE_WORKFLOW_PATH]: present },
   };
   assert.deepEqual(protectionVerdict(analysing, carried, origin), {
     kind: "unfinished",
@@ -142,7 +144,7 @@ void test("with no judge's ruleset, a judge's check another ruleset carries is n
   assert.equal(verdict.kind, "unfinished");
   assert.match(
     "items" in verdict ? (verdict.items[0] ?? "") : "",
-    /^The judge's check on the default branch doesn't come from the judge's ruleset/,
+    /^The judge's check on the default branch comes from another ruleset, and the judge's ruleset, "main: the judge", is missing/,
   );
 });
 

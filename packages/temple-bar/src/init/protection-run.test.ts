@@ -263,3 +263,24 @@ void test("N18: a weak CodeQL entry and a changed bypass list are both listed, i
     differs("nobody"),
   ]);
 });
+
+void test("setup's ruleset read without its enforcement is an unknown shape, never an inactive ruleset", async () => {
+  const result = await protect(finishedWorld(), {
+    override: (call, world) => {
+      if (
+        call.method !== "GET" ||
+        !call.path.endsWith(`/rulesets/${String(MAIN_ID)}`)
+      ) {
+        return undefined;
+      }
+      const main = world.rulesets.find((r) => r.id === MAIN_ID);
+      return ok({ id: MAIN_ID, rules: main?.rules ?? [] });
+    },
+  });
+  assert.deepEqual(items(result), [
+    couldntRead(
+      "setup's `main` ruleset",
+      `unexpected reply from repos/acme/widgets/rulesets/${String(MAIN_ID)}`,
+    ),
+  ]);
+});

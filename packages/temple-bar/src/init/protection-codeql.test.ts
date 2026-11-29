@@ -19,7 +19,7 @@ import {
   TS_ALIASES,
   writeTargets,
 } from "./testing/github-world-presets.ts";
-import { ok, type GithubWorld } from "./testing/github-world.ts";
+import { failure, ok, type GithubWorld } from "./testing/github-world.ts";
 
 type Result = Awaited<ReturnType<typeof protect>>;
 
@@ -252,6 +252,32 @@ void test("a 409 from GitHub's own setup run racing the PATCH is a failed step w
     "GitHub refused to add actions to the languages CodeQL scans:\n" +
       "gh: Conflict (HTTP 409)\nTo do the rest yourself:\nOn GitHub, under " +
       "Settings > Advanced Security, set up CodeQL analysis with the " +
+      '"Default" setup, scanning javascript-typescript and actions.',
+  );
+});
+
+void test("the CodeQL step's own read failing says just that, never that setup didn't require CodeQL", async () => {
+  let reads = 0;
+  const result = await protect(
+    {
+      ...afterSetupMergeWorld(),
+      rulesets: [mainRuleset("all"), judgeRuleset()],
+    },
+    {
+      override: (call) => {
+        if (call.method !== "GET" || !call.path.endsWith("/default-setup")) {
+          return undefined;
+        }
+        reads += 1;
+        return reads === 2 ? failure("gh: Server Error (HTTP 500)") : undefined;
+      },
+    },
+  );
+  assert.equal(
+    items(result)[0],
+    "Reading CodeQL's setup again before changing it failed:\n" +
+      "gh: Server Error (HTTP 500)\nTo do the rest yourself:\nOn GitHub, " +
+      "under Settings > Advanced Security, set up CodeQL analysis with the " +
       '"Default" setup, scanning javascript-typescript and actions.',
   );
 });

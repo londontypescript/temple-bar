@@ -193,7 +193,13 @@ export async function changeCodeQl(
   }
   // Read last, just before the write, so a language GitHub has just added
   // is in the list sent back.
-  const setup = await readDefaultSetup(ctx, repoRoot, origin);
+  const setup = await readDefaultSetup(
+    ctx,
+    repoRoot,
+    origin,
+    (reason) =>
+      `reading CodeQL's setup again before changing it failed:\n${reason}`,
+  );
   if (!setup.ok) {
     return { kind: "failed", message: lowerFirst(setup.item.text) };
   }
