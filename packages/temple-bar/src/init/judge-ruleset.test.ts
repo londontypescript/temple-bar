@@ -1,75 +1,58 @@
+// The judge's ruleset: created under the same yes once the judge workflow
+// is on the default branch, through the stateful GitHub fake.
+
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  offerProtection as offerRuleset,
-  protectionQuestion,
-} from "./github-protection.ts";
 import { rulesetBody } from "./github-ruleset.ts";
-import {
-  CODEQL_RULE,
-  codeScanningAnswer,
-} from "./testing/code-scanning-fake.ts";
-import {
-  BASE,
-  CHECKS,
-  error,
-  MAIN as MAIN_WITH_ID,
-  missing,
-  setup,
-  writes,
-} from "./testing/required-checks-world.ts";
 import { judgeRulesetBody, JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
-import { GITHUB_ACTIONS_APP_ID, JUDGE_CHECK } from "../judge/workflow.ts";
-import { createFakeContext, createFakeGh } from "../testing/fakes.ts";
-import type { GhResult } from "../seams/gh.ts";
+import { protectionQuestion } from "./protection-question.ts";
+import {
+  GITHUB_ACTIONS_APP_ID,
+  JUDGE_CHECK,
+  JUDGE_WORKFLOW_PATH,
+} from "../judge/workflow.ts";
+import {
+  finishedWorld,
+  judgeRuleset,
+  mainRuleset,
+  protect,
+  writeTargets,
+} from "./testing/github-world-presets.ts";
+import {
+  failure,
+  NOT_FOUND,
+  type GithubWorld,
+} from "./testing/github-world.ts";
 
-const origin = { owner: "acme", repo: "widgets" };
+type Result = Awaited<ReturnType<typeof protect>>;
 
-const ok = (stdout = ""): GhResult => ({
-  code: 0,
-  stdout,
-  stderr: "",
-  notFound: false,
-});
-
-const notFound: GhResult = {
-  code: 1,
-  stdout: "",
-  stderr: "HTTP 404: Not Found",
-  notFound: false,
-};
-
-const MAIN = { target: "branch", name: "main: pull requests only" };
-const JUDGE = { target: "branch", name: JUDGE_RULESET_NAME };
-
-const isContentsRead = (args: readonly string[]) =>
-  args.some((a) => a.includes("/contents/"));
-
-/** GitHub with `listed` rulesets, and the judge workflow on the default
- * branch or not. Creating a ruleset succeeds. */
-function github(listed: readonly object[], judgeOnMain: boolean) {
-  return createFakeGh((args) => {
-    if (args.includes("POST")) {
-      return ok();
-    }
-    const codeScanning = codeScanningAnswer(args, "required", true);
-    if (codeScanning !== undefined) {
-      return codeScanning;
-    }
-    if (isContentsRead(args)) {
-      return args.some((a) => a.endsWith("temple-bar-judge.yml")) && judgeOnMain
-        ? ok()
-        : notFound;
-    }
-    return ok(JSON.stringify(listed));
-  });
-}
-
-function createdBodies(gh: ReturnType<typeof createFakeGh>): unknown[] {
-  return gh.calls
+function createdBodies(result: Result): unknown[] {
+  return result.writes
     .filter((call) => call.args.includes("POST"))
     .map((call) => JSON.parse(call.input ?? "null") as unknown);
+}
+
+function items(result: Result): readonly string[] {
+  const verdict = result.outcome.verdict;
+  return verdict.kind === "finished" ? [] : verdict.items;
+}
+
+/** Finished, with only `rulesets`, and the judge workflow on the branch or
+ * not. With no `main` ruleset its rules are offered bare, as the gate and
+ * title checks wait on the judge's. */
+function world(
+  rulesets: GithubWorld["rulesets"],
+  judgeOnMain: boolean,
+): GithubWorld {
+  const base = finishedWorld();
+  return {
+    ...base,
+    files: judgeOnMain
+      ? base.files
+      : base.files.filter((file) => file !== JUDGE_WORKFLOW_PATH),
+    rulesets,
+  };
 }
 
 void test("judgeRulesetBody: requires the judge's check from GitHub Actions on up-to-date branches, and lets only the admin role past it, through a pull request", () => {
@@ -98,144 +81,111 @@ void test("judgeRulesetBody: requires the judge's check from GitHub Actions on u
 });
 
 void test("offerRuleset: with the judge on the default branch, one yes creates the `main` ruleset, then the judge's", async () => {
-  const gh = github([], true);
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
-    true,
-  );
-  assert.equal(outcome.kind, "created");
-  assert.deepEqual(createdBodies(gh), [rulesetBody(), judgeRulesetBody()]);
-  assert.doesNotMatch(outcome.message, /isn't required yet/);
+  const result = await protect(world([], true), { approved: true });
+  const [main, judge] = createdBodies(result);
+  assert.equal((main as { name?: unknown }).name, "main: pull requests only");
+  assert.deepEqual(judge, judgeRulesetBody());
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
-void test("offerRuleset: the judge not on the default branch yet: only the `main` ruleset, and it says to run setup again after the merge", async () => {
-  const gh = github([], false);
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
-    true,
+void test("offerRuleset: the judge not on the default branch yet: only the `main` ruleset, and setup is pending on its merge", async () => {
+  const result = await protect(world([], false), { approved: true });
+  assert.equal(createdBodies(result).length, 1);
+  assert.equal(result.outcome.verdict.kind, "pending");
+  assert.match(
+    items(result)[0] ?? "",
+    /^The judge workflow \(.*\) isn't on the default branch yet/,
   );
-  assert.equal(outcome.kind, "created");
-  assert.deepEqual(createdBodies(gh), [rulesetBody()]);
-  assert.match(outcome.message, /isn't required yet/);
-  assert.match(outcome.message, /`pnpm exec temple-bar init` again/);
+  assert.match(
+    items(result)[0] ?? "",
+    /run `pnpm exec temple-bar init` again\.$/,
+  );
 });
 
 void test("offerRuleset: a run after the setup pull request merged adds only the judge's ruleset, asking about it alone", async () => {
-  const gh = github([MAIN], true);
-  const questions: string[] = [];
-  const ctx = createFakeContext({
-    gh,
-    prompt: {
-      isInteractive: () => true,
-      confirm: (question) => {
-        questions.push(question);
-        return Promise.resolve("yes");
-      },
-    },
-  });
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-  assert.equal(outcome.kind, "created");
-  assert.deepEqual(questions, [
-    protectionQuestion({
-      main: false,
-      judge: true,
-      turnOnCodeQl: false,
-      requireCodeQl: false,
-    }),
+  const result = await protect(world([mainRuleset("all")], true));
+  assert.deepEqual(result.questions, [
+    protectionQuestion({ main: false, judge: true, requireCodeQl: false }),
   ]);
-  assert.deepEqual(createdBodies(gh), [judgeRulesetBody()]);
+  assert.deepEqual(createdBodies(result), [judgeRulesetBody()]);
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
-void test("offerRuleset: both rulesets there: nothing asked, created or even looked up", async () => {
-  const gh = github([MAIN, JUDGE], true);
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
-  );
-  assert.equal(outcome.kind, "exists");
-  assert.deepEqual(createdBodies(gh), []);
-  assert.equal(gh.calls.filter((call) => isContentsRead(call.args)).length, 0);
+void test("offerRuleset: both rulesets there: nothing asked or created", async () => {
+  const result = await protect(finishedWorld());
+  assert.deepEqual(createdBodies(result), []);
+  assert.deepEqual(result.questions, []);
 });
 
 void test("offerRuleset: the judge's ruleset alone doesn't count as the `main` ruleset", async () => {
-  const gh = github([JUDGE], true);
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
-    true,
-  );
-  assert.equal(outcome.kind, "created");
-  assert.deepEqual(createdBodies(gh), [rulesetBody()]);
+  const result = await protect(world([judgeRuleset()], true), {
+    approved: true,
+  });
+  const [main] = createdBodies(result);
+  assert.equal(createdBodies(result).length, 1);
+  assert.equal((main as { name?: unknown }).name, "main: pull requests only");
 });
 
 void test("offerRuleset: the judge's ruleset failing to create says what was created and how to add the rest", async () => {
   let posts = 0;
-  const gh = createFakeGh((args) => {
-    if (args.includes("POST")) {
+  const result = await protect(world([], true), {
+    approved: true,
+    override: (call) => {
+      if (call.method !== "POST") return undefined;
       posts += 1;
-      return posts === 2 ? notFound : ok();
-    }
-    return (
-      codeScanningAnswer(args, "required", true) ??
-      (isContentsRead(args)
-        ? args.some((a) => a.endsWith("temple-bar-judge.yml"))
-          ? ok()
-          : notFound
-        : ok("[]"))
-    );
+      return posts === 2 ? NOT_FOUND : undefined;
+    },
   });
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
-    true,
-  );
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /Created "main: pull requests only", but/);
-  assert.match(outcome.message, /HTTP 404/);
-  assert.match(outcome.message, /requires the status check "temple-bar judge"/);
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  const [failed] = items(result);
+  assert.match(failed ?? "", /^Created "main: pull requests only", but/);
+  assert.match(failed ?? "", /HTTP 404/);
+  assert.match(failed ?? "", /requires the status check "temple-bar judge"/);
 });
 
 // Only GitHub's "not found" means the workflow hasn't arrived yet. Any other
 // failure leaves setup not knowing, so it fails rather than reporting the
 // rulesets in place: everything else here is already set up.
-for (const [what, reply] of [
-  ["a server error", error("gh: Service Unavailable (HTTP 503)")],
-  ["a refusal", error("gh: Forbidden (HTTP 403)")],
-  ["no answer at all", error("error connecting to api.github.com")],
+for (const [what, stderr] of [
+  ["a server error", "gh: Service Unavailable (HTTP 503)"],
+  ["a refusal", "gh: Forbidden (HTTP 403)"],
+  ["no answer at all", "error connecting to api.github.com"],
 ] as const) {
   void test(`offerRuleset: the judge workflow unreadable with ${what} fails setup with its own message, and never creates the judge's ruleset`, async () => {
-    const t = setup({
-      listed: [MAIN_WITH_ID],
-      rules: [...BASE, CHECKS, CODEQL_RULE],
-      judge: reply,
+    const result = await protect(world([mainRuleset("all")], true), {
+      override: (call) =>
+        call.path.endsWith(JUDGE_WORKFLOW_PATH) ? failure(stderr) : undefined,
     });
-    const outcome = await t.run();
-    assert.equal(outcome.kind, "not-created");
-    assert.match(
-      outcome.message,
-      /Couldn't read GitHub to tell whether \.github\/workflows\/temple-bar-judge\.yml is on the default branch, so setup didn't require the judge's check:/,
+    assert.equal(result.outcome.verdict.kind, "unfinished");
+    assert.equal(
+      items(result)[0],
+      "Couldn't read .github/workflows/temple-bar-judge.yml from GitHub, so " +
+        "setup can't tell whether protection is finished:\n" +
+        `.github/workflows/temple-bar-judge.yml: ${stderr}\nRun ` +
+        "`pnpm exec temple-bar init` again once GitHub answers.",
     );
-    assert.ok(outcome.message.includes(reply.stderr));
-    assert.doesNotMatch(outcome.message, /isn't required yet/);
-    assert.deepEqual(writes(t, "POST"), []);
-    assert.deepEqual(t.questions, []);
+    assert.deepEqual(writeTargets(result), []);
+    assert.deepEqual(result.questions, []);
   });
 }
 
 void test("offerRuleset: the judge workflow not found is still only waiting for the merge, not a failure", async () => {
-  const t = setup({
-    listed: [MAIN_WITH_ID],
-    rules: [...BASE, CHECKS, CODEQL_RULE],
-    judge: missing,
+  const base = world([mainRuleset("all")], false);
+  const result = await protect({
+    ...base,
+    files: base.files.filter((file) => !file.startsWith(".github/")),
+    defaultSetup: { state: "configured", languages: ["javascript-typescript"] },
+    analyses: base.analyses.filter(
+      (entry) => entry.category !== "/language:actions",
+    ),
   });
-  const outcome = await t.run();
-  assert.equal(outcome.kind, "exists");
-  assert.match(outcome.message, /isn't required yet/);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [
+      `The judge workflow (${JUDGE_WORKFLOW_PATH}) isn't on the default ` +
+        "branch yet, so the judge's check isn't required yet: requiring a " +
+        "check that never runs would block every pull request. Merge " +
+        "setup's pull request, then run `pnpm exec temple-bar init` again.",
+    ],
+  });
 });

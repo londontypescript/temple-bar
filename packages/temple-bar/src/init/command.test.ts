@@ -17,11 +17,12 @@ import {
   defaultGhScript,
   defaultGitScript,
   makeFixture,
-  noRulesetGhScript,
+  noRulesetWorld,
   runInitFor,
   setUpFiles,
   unchangedReport,
   worldFixture,
+  worldGhFor,
 } from "./testing/command-fixture.ts";
 import { newWorld } from "./testing/creation-world.ts";
 
@@ -151,26 +152,39 @@ void test("init: an existing AGENTS.md keeps its text and gains temple-bar's blo
   );
 });
 
-void test("init: a ruleset offer of 'yes' creates the ruleset", async () => {
-  const fixture = makeFixture({ gh: createFakeGh(noRulesetGhScript) }, "yes");
+void test("init: a ruleset offer of 'yes' creates the ruleset, and setup finishes", async () => {
+  const fixture = makeFixture({ gh: worldGhFor(noRulesetWorld()) }, "yes");
   const code = await runInitFor(fixture);
   assert.equal(code, 0);
+  const out = fixture.stdout.lines.join("");
   assert.match(
-    fixture.stdout.lines.join(""),
+    out,
     /Created the "main: pull requests only" and "main: the judge" rulesets/,
+  );
+  assert.match(
+    out,
+    /GitHub protection is finished: .*\ntemple-bar is set up\.\n/,
   );
 });
 
-void test("init: a ruleset offer of 'no' prints the manual settings and continues", async () => {
-  const fixture = makeFixture({ gh: createFakeGh(noRulesetGhScript) }, "no");
+void test("init: a ruleset offer of 'no' prints the manual settings, continues the local setup, and ends non-zero", async () => {
+  const fs = createFakeFs();
+  const fixture = makeFixture({ gh: worldGhFor(noRulesetWorld()), fs }, "no");
   const code = await runInitFor(fixture);
-  assert.equal(code, 0);
-  assert.match(fixture.stdout.lines.join(""), /Settings > Rules > Rulesets/);
+  assert.equal(code, 1);
+  assert.match(
+    fixture.stderr.lines.join(""),
+    /^GitHub protection isn't finished:\n- OK, nothing was changed on GitHub\. To do it yourself:\n {2}On GitHub, under Settings > Rules > Rulesets/m,
+  );
+  assert.ok(fs.files.get("/repo/AGENTS.md"), "local setup still runs");
+  // The files still need landing, whatever GitHub's verdict.
+  assert.match(fixture.stdout.lines.join(""), /Next: main now refuses/);
+  assert.doesNotMatch(fixture.stdout.lines.join(""), /temple-bar is set up/);
 });
 
 void test("init: no terminal and no ruleset finishes the local setup but ends non-zero", async () => {
   const fs = createFakeFs();
-  const fixture = makeFixture({ gh: createFakeGh(noRulesetGhScript), fs });
+  const fixture = makeFixture({ gh: worldGhFor(noRulesetWorld()), fs });
   const code = await runInitFor(fixture);
   assert.equal(code, 1);
   assert.match(fixture.stderr.lines.join(""), /Settings > Rules > Rulesets/);

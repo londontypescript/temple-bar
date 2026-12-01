@@ -169,14 +169,19 @@ for (const pm of ["pnpm"] as const) {
       const launcher = launchers[pm](tarballs.createTempleBar);
 
       const launch = await run(launcher.command, launcher.args, inDir);
+      // Setup's pull request hasn't merged, so the judge workflow isn't on
+      // the default branch and CodeQL has nothing to scan yet: the only
+      // state that ends 0 without finishing, and setup says so.
       assert.equal(launch.code, 0, describe(launch));
-      // CodeQL hasn't analysed the default branch yet, so setup doesn't
-      // require it and says to run again.
-      assert.match(launch.stdout, /CodeQL isn't required yet/);
       assert.match(
         launch.stdout,
-        /temple-bar-gate\.yml and .*temple-bar-pr-title\.yml aren't on the default branch yet, so their checks aren't required/,
+        /Local setup is done; GitHub protection isn't finished:\n- The judge workflow \(\.github\/workflows\/temple-bar-judge\.yml\) isn't on the default branch yet, so the judge's check, the "temple-bar gate" check and the "temple-bar pr-title" check aren't required yet:/,
       );
+      assert.match(
+        launch.stdout,
+        /\n- CodeQL has nothing to scan on the default branch yet \(no workflows, TypeScript or JavaScript\), so setup left it alone\./,
+      );
+      assert.doesNotMatch(launch.stdout, /temple-bar is set up/);
       assert.ok(
         registry.requested.includes(PACKAGE_NAME),
         "added from the registry",

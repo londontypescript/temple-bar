@@ -16,9 +16,9 @@ import {
 } from "../package-json.ts";
 import { CHECKED_WORKFLOWS } from "../workflows.ts";
 import { JUDGE_WORKFLOW_PATH, judgeWorkflow } from "../../judge/workflow.ts";
-import { JUDGE_RULESET_NAME } from "../judge-ruleset.ts";
-import { codeScanningAnswer } from "./code-scanning-fake.ts";
 import { worldSeams, type World } from "./creation-world.ts";
+import { finishedWorld } from "./github-world-presets.ts";
+import { worldAnswer, worldGh, type GithubWorld } from "./github-world.ts";
 import type { InstallReport } from "../../hooks/install.ts";
 import {
   createFakeContext,
@@ -27,6 +27,7 @@ import {
   createFakeGit,
   createFakePrompt,
   createFakeWriter,
+  type FakeGh,
   type FakeWriter,
 } from "../../testing/fakes.ts";
 import type { Context } from "../../context.ts";
@@ -93,33 +94,34 @@ export function defaultGhScript(args: readonly string[]): GhResult {
   if (isOwnerCheck(args, "repos/acme/widgets")) {
     return { code: 0, stdout: ACME_WIDGETS, stderr: "", notFound: false };
   }
-  // The usual state: main is already protected by both rulesets and
-  // requires CodeQL (a real second run), so most tests aren't about GitHub
-  // at all.
-  const codeScanning = codeScanningAnswer(args, "required");
-  if (codeScanning !== undefined) {
-    return codeScanning;
-  }
-  if (args.some((a) => a.endsWith("/rulesets"))) {
-    return {
+  // The usual state: GitHub protection is finished (a real second run), so
+  // most tests aren't about GitHub at all. A fresh world each call: nothing
+  // here is written.
+  return (
+    worldAnswer(finishedWorld(), args) ?? {
       code: 0,
-      stdout: JSON.stringify([
-        { target: "branch", name: "main: pull requests only" },
-        { target: "branch", name: JUDGE_RULESET_NAME },
-      ]),
+      stdout: "",
       stderr: "",
       notFound: false,
-    };
-  }
-  return { code: 0, stdout: "", stderr: "", notFound: false };
+    }
+  );
 }
 
-/** Like defaultGhScript, but GitHub has no ruleset yet. */
+/** A gh seam over a world that keeps what setup writes, answering
+ * everything else as defaultGhScript does. */
+export function worldGhFor(world: GithubWorld): FakeGh {
+  return worldGh(world, {}, defaultGhScript);
+}
+
+/** Finished, except that GitHub has no ruleset yet. */
+export function noRulesetWorld(): GithubWorld {
+  return { ...finishedWorld(), rulesets: [] };
+}
+
+/** Like defaultGhScript, but GitHub has no ruleset yet. Stateless, for a
+ * test that writes nothing to GitHub; worldGhFor keeps what is written. */
 export function noRulesetGhScript(args: readonly string[]): GhResult {
-  if (args.some((a) => a.endsWith("/rulesets")) && !args.includes("POST")) {
-    return { code: 0, stdout: "[]", stderr: "", notFound: false };
-  }
-  return defaultGhScript(args);
+  return worldAnswer(noRulesetWorld(), args) ?? defaultGhScript(args);
 }
 
 const installedReport: InstallReport = {

@@ -3,6 +3,7 @@
 
 import type { Context } from "../context.ts";
 import type { RulesetRule } from "./github-ruleset.ts";
+import { repoPath } from "./protection-items.ts";
 import type { GithubOrigin } from "./requirements.ts";
 
 export async function readJson(
@@ -43,7 +44,7 @@ function asRule(rule: unknown): RulesetRule | undefined {
     : { type };
 }
 
-export function rulesFrom(value: unknown): RulesetRule[] | undefined {
+function rulesFrom(value: unknown): RulesetRule[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
@@ -62,7 +63,7 @@ export type RulesetRead =
   | { readonly ok: false; readonly error: string };
 
 function rulesetPath(origin: GithubOrigin, id: number): string {
-  return `repos/${origin.owner}/${origin.repo}/rulesets/${String(id)}`;
+  return `${repoPath(origin)}/rulesets/${String(id)}`;
 }
 
 export async function readRuleset(
@@ -77,8 +78,13 @@ export async function readRuleset(
   }
   const rules = rulesFrom(field(current.value, "rules"));
   return rules === undefined
-    ? { ok: false, error: "unexpected ruleset reply" }
-    : { ok: true, rules, enforcement: field(current.value, "enforcement") };
+    ? { ok: false, error: `unexpected reply from ${rulesetPath(origin, id)}` }
+    : typeof field(current.value, "enforcement") === "string"
+      ? { ok: true, rules, enforcement: field(current.value, "enforcement") }
+      : {
+          ok: false,
+          error: `unexpected reply from ${rulesetPath(origin, id)}`,
+        };
 }
 
 /** Applies all planned additions in one write, keeping the other rules.

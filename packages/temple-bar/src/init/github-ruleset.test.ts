@@ -1,62 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { offerProtection as offerRuleset } from "./github-protection.ts";
 import { rulesetBody } from "./github-ruleset.ts";
-import { codeScanningAnswer } from "./testing/code-scanning-fake.ts";
 import {
-  createFakeContext,
-  createFakeGh,
-  createFakePrompt,
-} from "../testing/fakes.ts";
+  mainRuleset,
+  newOrgRepoWorld,
+  protect,
+  writeTargets,
+} from "./testing/github-world-presets.ts";
+import { failure, ok, type GithubWorld } from "./testing/github-world.ts";
 import type { GhResult } from "../seams/gh.ts";
 
-const origin = { owner: "acme", repo: "widgets" };
-
-const ok = (stdout = ""): GhResult => ({
-  code: 0,
-  stdout,
-  stderr: "",
-  notFound: false,
-});
-
-const notFound: GhResult = {
-  code: 1,
-  stdout: "",
-  stderr: "HTTP 404: Not Found",
-  notFound: false,
-};
-
-const isContentsRead = (args: readonly string[]) =>
-  args.some((a) => a.includes("/contents/"));
-
-/** No rulesets listed yet, unless `listing` answers the listing otherwise;
- * the create call returns `create`. The judge workflow is on the default
- * branch only when `judgeOnMain` says so. */
-function ghWithNoRulesets(
-  create: GhResult = ok(),
-  judgeOnMain = false,
-  listing: GhResult = ok("[]"),
-) {
-  return createFakeGh((args) => {
-    if (args.includes("POST")) {
-      return create;
-    }
-    const codeScanning = codeScanningAnswer(args, "required", true);
-    if (codeScanning !== undefined) {
-      return codeScanning;
-    }
-    if (isContentsRead(args)) {
-      return args.some((a) => a.endsWith("temple-bar-judge.yml")) && judgeOnMain
-        ? ok()
-        : notFound;
-    }
-    return listing;
-  });
+/** No rulesets yet, nothing for the gate, title or judge checks to wait
+ * for, no CodeQL analysis, squash defaults already set: a yes creates the
+ * bare `main` ruleset. */
+function noRulesets(): GithubWorld {
+  return {
+    ...newOrgRepoWorld(),
+    squash: { title: "PR_TITLE", message: "PR_BODY" },
+  };
 }
 
-function createCalls(gh: ReturnType<typeof createFakeGh>) {
-  return gh.calls.filter((call) => call.args.includes("POST"));
+type Result = Awaited<ReturnType<typeof protect>>;
+
+function items(result: Result): readonly string[] {
+  const verdict = result.outcome.verdict;
+  return verdict.kind === "finished" ? [] : verdict.items;
 }
 
 void test("rulesetBody: the pull_request rule itself requires 0 approvals, and force-push and deletion are blocked on the default branch with no bypass", () => {
@@ -91,74 +60,36 @@ void test("rulesetBody: squash is the only merge method", () => {
 });
 
 void test("offerRuleset: approved (--create-ruleset) creates with no prompt, even with no terminal", async () => {
-  const gh = ghWithNoRulesets();
-  let asked = false;
-  const ctx = createFakeContext({
-    gh,
-    prompt: {
-      isInteractive: () => false,
-      confirm: () => {
-        asked = true;
-        return Promise.resolve("no-terminal");
-      },
-    },
+  const result = await protect(noRulesets(), {
+    approved: true,
+    answer: "no-terminal",
   });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin, true);
-
-  assert.equal(outcome.kind, "created");
-  assert.equal(asked, false);
-  assert.equal(createCalls(gh).length, 1);
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), ["POST repos/acme/widgets/rulesets"]);
+  assert.equal(result.outcome.verdict.kind, "pending");
 });
 
 void test("offerRuleset: no terminal names the flag an agent passes after asking the user", async () => {
-  const ctx = createFakeContext({
-    gh: ghWithNoRulesets(),
-    prompt: createFakePrompt({ interactive: false, answer: "no-terminal" }),
-  });
-  const outcome = await offerRuleset(ctx, "/repo", origin);
+  const result = await protect(noRulesets(), { answer: "no-terminal" });
   // The flag sits inside the quote, so copying the command copies the flag.
-  assert.match(outcome.message, /`pnpm exec temple-bar init --create-ruleset`/);
+  assert.ok(
+    items(result).some((item) =>
+      item.includes("`pnpm exec temple-bar init --create-ruleset`"),
+    ),
+  );
 });
 
 void test("offerRuleset: an existing branch ruleset is left alone, no prompt asked", async () => {
-  const gh = createFakeGh(
-    (args) =>
-      codeScanningAnswer(args, "required", true) ??
-      (isContentsRead(args)
-        ? notFound
-        : ok(JSON.stringify([{ target: "branch", name: "project" }]))),
-  );
-  let asked = false;
-  const ctx = createFakeContext({
-    gh,
-    prompt: {
-      isInteractive: () => true,
-      confirm: () => {
-        asked = true;
-        return Promise.resolve("yes");
-      },
-    },
-  });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-
-  assert.equal(outcome.kind, "exists");
-  assert.equal(asked, false);
-  assert.equal(createCalls(gh).length, 0);
+  const project = { ...mainRuleset("none"), id: 9, name: "project" };
+  const result = await protect({ ...noRulesets(), rulesets: [project] });
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+  assert.equal(result.outcome.verdict.kind, "pending");
 });
 
 void test("offerRuleset: an explicit yes sends the ruleset body as JSON on stdin", async () => {
-  const gh = ghWithNoRulesets();
-  const ctx = createFakeContext({
-    gh,
-    prompt: createFakePrompt({ interactive: true, answer: "yes" }),
-  });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-
-  assert.equal(outcome.kind, "created");
-  const [create] = createCalls(gh);
+  const result = await protect(noRulesets());
+  const [create] = result.writes;
   assert.deepEqual(create?.args, [
     "api",
     "--method",
@@ -168,125 +99,95 @@ void test("offerRuleset: an explicit yes sends the ruleset body as JSON on stdin
     "-",
   ]);
   assert.deepEqual(JSON.parse(create.input ?? "null"), rulesetBody());
+  assert.match(
+    result.outcome.said,
+    /^Created the "main: pull requests only" ruleset on GitHub\.$/,
+  );
 });
 
-void test("offerRuleset: a no is the user's choice, prints the steps and never creates", async () => {
-  const gh = ghWithNoRulesets();
-  const ctx = createFakeContext({
-    gh,
-    prompt: createFakePrompt({ interactive: true, answer: "no" }),
-  });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-
-  assert.equal(outcome.kind, "declined");
-  assert.match(outcome.message, /Settings > Rules > Rulesets/);
-  assert.equal(createCalls(gh).length, 0);
+void test("offerRuleset: a no prints the steps, never creates, and ends non-zero", async () => {
+  const result = await protect(noRulesets(), { answer: "no" });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.match(
+    items(result)[0] ?? "",
+    /^OK, nothing was changed on GitHub.*\n.*Settings > Rules > Rulesets/,
+  );
+  assert.deepEqual(writeTargets(result), []);
 });
 
-void test("offerRuleset: no terminal is not-created (init ends non-zero) and never creates", async () => {
-  const gh = ghWithNoRulesets();
-  const ctx = createFakeContext({
-    gh,
-    prompt: createFakePrompt({ interactive: false, answer: "no-terminal" }),
-  });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /Settings > Rules > Rulesets/);
-  assert.equal(createCalls(gh).length, 0);
+void test("offerRuleset: no terminal ends non-zero and never creates", async () => {
+  const result = await protect(noRulesets(), { answer: "no-terminal" });
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.match(items(result)[0] ?? "", /Settings > Rules > Rulesets/);
+  assert.deepEqual(writeTargets(result), []);
 });
 
-void test("offerRuleset: a failed create (e.g. not an admin) is not-created and shows gh's error", async () => {
-  const gh = ghWithNoRulesets({
-    code: 1,
-    stdout: "",
-    stderr: "HTTP 404: Not Found",
-    notFound: false,
+void test("offerRuleset: a failed create (e.g. not an admin) ends non-zero and shows gh's error", async () => {
+  const result = await protect(noRulesets(), {
+    override: (call) =>
+      call.method === "POST" ? failure("HTTP 404: Not Found") : undefined,
   });
-  const ctx = createFakeContext({
-    gh,
-    prompt: createFakePrompt({ interactive: true, answer: "yes" }),
-  });
-
-  const outcome = await offerRuleset(ctx, "/repo", origin);
-
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /HTTP 404: Not Found/);
-  assert.match(outcome.message, /Settings > Rules > Rulesets/);
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  const [failed] = items(result);
+  assert.match(
+    failed ?? "",
+    /^Creating "main: pull requests only" failed:\nHTTP 404: Not Found/,
+  );
+  assert.match(failed ?? "", /Settings > Rules > Rulesets/);
 });
 
 // A listing GitHub didn't give is not an empty one: setup would otherwise
 // offer to create rulesets that may already exist, or report a repository
-// protected that it never looked at.
+// protected that it never looked at. A full page may hide the judge's.
 const unreadableListings: readonly [string, GhResult][] = [
+  ["a server error", failure("gh: Service Unavailable (HTTP 503)")],
+  ["a refusal", failure("gh: Forbidden (HTTP 403)")],
+  ["a reply that isn't JSON", { ...ok(), stdout: "<html>" }],
+  ["a reply that isn't a list", ok({ message: "nope" })],
+  ["an entry that isn't an object", ok([null])],
+  ["an entry with no name or target", ok([{ id: 1, target: "branch" }, {}])],
   [
-    "a server error",
-    {
-      code: 1,
-      stdout: "",
-      stderr: "gh: Service Unavailable (HTTP 503)",
-      notFound: false,
-    },
-  ],
-  [
-    "a refusal",
-    {
-      code: 1,
-      stdout: "",
-      stderr: "gh: Forbidden (HTTP 403)",
-      notFound: false,
-    },
-  ],
-  ["a reply that isn't JSON", ok("<html>")],
-  ["a reply that isn't a list", ok(JSON.stringify({ message: "nope" }))],
-  ["an entry that isn't an object", ok(JSON.stringify([null]))],
-  [
-    "an entry with no name or target",
-    ok(JSON.stringify([{ id: 1, target: "branch" }, {}])),
+    "a full page of 100",
+    ok(
+      Array.from({ length: 100 }, (_, id) => ({
+        id,
+        name: `r${String(id)}`,
+        target: "branch",
+      })),
+    ),
   ],
 ];
 
 for (const [what, listing] of unreadableListings) {
   void test(`offerRuleset: a ruleset listing that fails with ${what} fails setup, asking and changing nothing`, async () => {
-    const gh = ghWithNoRulesets(ok(), true, listing);
-    let asked = false;
-    const ctx = createFakeContext({
-      gh,
-      prompt: {
-        isInteractive: () => true,
-        confirm: () => {
-          asked = true;
-          return Promise.resolve("yes");
-        },
-      },
+    const result = await protect(noRulesets(), {
+      override: (call) =>
+        call.method === "GET" && call.path.endsWith("/rulesets")
+          ? listing
+          : undefined,
     });
-
-    const outcome = await offerRuleset(ctx, "/repo", origin);
-
-    assert.equal(outcome.kind, "not-created");
+    assert.equal(result.outcome.verdict.kind, "unfinished");
+    assert.equal(items(result).length, 1);
     assert.match(
-      outcome.message,
+      items(result)[0] ?? "",
       /^Couldn't list the rulesets on GitHub, so setup changed nothing there/,
     );
-    assert.match(outcome.message, /`pnpm exec temple-bar init` again/);
-    assert.equal(asked, false);
-    assert.equal(createCalls(gh).length, 0);
+    assert.match(items(result)[0] ?? "", /`pnpm exec temple-bar init` again/);
+    assert.deepEqual(result.questions, []);
+    assert.deepEqual(writeTargets(result), []);
   });
 }
 
-void test("offerRuleset: an unreadable listing names GitHub's error", async () => {
-  const gh = ghWithNoRulesets(ok(), true, {
-    code: 1,
-    stdout: "",
-    stderr: "gh: Service Unavailable (HTTP 503)",
-    notFound: false,
+void test("offerRuleset: the listing asks for a full page, and an unreadable one names GitHub's error", async () => {
+  const result = await protect(noRulesets(), {
+    override: (call) =>
+      call.method === "GET" && call.path.endsWith("/rulesets")
+        ? failure("gh: Service Unavailable (HTTP 503)")
+        : undefined,
   });
-  const outcome = await offerRuleset(
-    createFakeContext({ gh }),
-    "/repo",
-    origin,
+  assert.match(items(result)[0] ?? "", /HTTP 503/);
+  assert.equal(
+    result.gh.calls[0]?.args.join(" "),
+    "api repos/acme/widgets/rulesets?per_page=100",
   );
-  assert.match(outcome.message, /HTTP 503/);
 });

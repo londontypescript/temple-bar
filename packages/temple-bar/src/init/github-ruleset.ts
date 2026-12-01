@@ -7,9 +7,10 @@
 
 import type { Context } from "../context.ts";
 import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import { fullPage, PAGE } from "./protection-items.ts";
 import { RERUN_INIT } from "./requirements.ts";
 
-const MAIN_RULESET_NAME = "main: pull requests only";
+export const MAIN_RULESET_NAME = "main: pull requests only";
 
 export const MANUAL_RULESET_STEPS =
   "On GitHub, under Settings > Rules > Rulesets, add a ruleset targeting " +
@@ -68,13 +69,16 @@ export type RulesetListing =
 
 /** The rulesets GitHub already has. A listing that can't be read is never
  * taken as empty: setup would offer to create rulesets that may already
- * exist, or call the repository protected without having looked. */
+ * exist, or call the repository protected without having looked. A full
+ * page counts as unreadable too: the judge's ruleset could be on the next
+ * one, and setup would offer a second. */
 export async function listRulesets(
   ctx: Context,
   repoRoot: string,
   path: string,
 ): Promise<RulesetListing> {
-  const listed = await ctx.gh.run(["api", path], repoRoot);
+  const page = `${path}?per_page=${String(PAGE)}`;
+  const listed = await ctx.gh.run(["api", page], repoRoot);
   if (listed.code !== 0) {
     return { ok: false, error: (listed.stderr || listed.stdout).trim() };
   }
@@ -82,11 +86,15 @@ export async function listRulesets(
   try {
     parsed = JSON.parse(listed.stdout);
   } catch {
-    return { ok: false, error: `unexpected reply from ${path}` };
+    return { ok: false, error: `unexpected reply from ${page}` };
   }
-  return isRulesetSummaryArray(parsed)
+  if (!isRulesetSummaryArray(parsed)) {
+    return { ok: false, error: `unexpected reply from ${page}` };
+  }
+  const cut = fullPage("rulesets", parsed.length);
+  return cut === undefined
     ? { ok: true, rulesets: parsed }
-    : { ok: false, error: `unexpected reply from ${path}` };
+    : { ok: false, error: cut };
 }
 
 export function listingUnreadable(error: string): string {

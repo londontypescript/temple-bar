@@ -9,10 +9,12 @@ import {
   fakeInstallHooks,
   makeFixture,
   noRulesetGhScript,
+  noRulesetWorld,
+  worldGhFor,
   worldFixture,
 } from "./testing/command-fixture.ts";
 import { newWorld } from "./testing/creation-world.ts";
-import { createFakeGh } from "../testing/fakes.ts";
+import type { FakeGh } from "../testing/fakes.ts";
 
 function run(fixture: ReturnType<typeof makeFixture>, args: string[]) {
   return createInitCommand({
@@ -20,11 +22,10 @@ function run(fixture: ReturnType<typeof makeFixture>, args: string[]) {
   }).run(args, fixture.ctx);
 }
 
-const posts = (gh: ReturnType<typeof createFakeGh>) =>
-  gh.calls.filter((c) => c.args.includes("POST"));
+const posts = (gh: FakeGh) => gh.calls.filter((c) => c.args.includes("POST"));
 
 void test("init --create-ruleset: with no terminal, creates the ruleset and succeeds", async () => {
-  const gh = createFakeGh(noRulesetGhScript);
+  const gh = worldGhFor(noRulesetWorld());
   const fixture = makeFixture({ gh });
   const code = await run(fixture, ["--create-ruleset"]);
   assert.equal(code, 0);
@@ -34,7 +35,7 @@ void test("init --create-ruleset: with no terminal, creates the ruleset and succ
 });
 
 void test("init without the flag and with no terminal: no ruleset, exit 1, names --create-ruleset", async () => {
-  const gh = createFakeGh(noRulesetGhScript);
+  const gh = worldGhFor(noRulesetWorld());
   const fixture = makeFixture({ gh });
   const code = await run(fixture, []);
   assert.equal(code, 1);

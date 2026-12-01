@@ -1,111 +1,80 @@
-// Setup's CodeQL step, under the same yes as the rulesets: turned on first,
-// its results required in the `main` ruleset only once CodeQL has analysed
-// the default branch, and left off on a private repository.
+// Setup's CodeQL step, under the same yes as the rulesets: its languages
+// set from what is on the default branch, its results required in the
+// `main` ruleset only once CodeQL has analysed the default branch, through
+// the stateful GitHub fake.
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { REQUIRED_CHECKS } from "./required-checks.ts";
 import { codeScanningRule } from "./code-scanning.ts";
-import { offerProtection, protectionQuestion } from "./github-protection.ts";
 import { rulesetBody } from "./github-ruleset.ts";
-import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
+import { protectionQuestion } from "./protection-question.ts";
+import { REQUIRED_CHECKS, withRequiredChecks } from "./required-checks.ts";
+import { RERUN_INIT } from "./requirements.ts";
 import {
-  CODEQL_RULE,
-  codeScanningAnswer,
-  MAIN_RULESET_ID,
-  type CodeQlState,
-} from "./testing/code-scanning-fake.ts";
-import { createFakeContext, createFakeGh } from "../testing/fakes.ts";
-import type { ConfirmResult } from "../seams/prompt.ts";
-import type { GhResult } from "../seams/gh.ts";
+  afterSetupMergeWorld,
+  finishedWorld,
+  judgeRuleset,
+  mainRuleset,
+  MAIN_ID,
+  protect,
+  run,
+  RUN_URL,
+  WORKFLOWS,
+  writeTargets,
+} from "./testing/github-world-presets.ts";
+import { failure, type GithubWorld } from "./testing/github-world.ts";
 
-const origin = { owner: "acme", repo: "widgets" };
+const BOTH = ["actions", "javascript-typescript"];
 
-const ok = (stdout = ""): GhResult => ({
-  code: 0,
-  stdout,
-  stderr: "",
-  notFound: false,
-});
-
-const MAIN = {
-  id: MAIN_RULESET_ID,
-  target: "branch",
-  name: "main: pull requests only",
-};
-const JUDGE = { id: 7, target: "branch", name: JUDGE_RULESET_NAME };
-
-/** GitHub with `listed` rulesets, the judge workflow on the default branch,
- * and CodeQL in `state`. `override` answers first, for a failing call. The
- * gate and title workflows are on the default branch when `checksLanded`. */
-function github(
-  state: CodeQlState,
-  listed: readonly object[] = [MAIN, JUDGE],
-  override: (args: readonly string[]) => GhResult | undefined = () => undefined,
-  checksLanded = false,
-) {
-  return createFakeGh(
-    (args) =>
-      (args.some((a) => /contents\/.*temple-bar-(gate|pr-title)\.yml$/.test(a))
-        ? checksLanded
-          ? ok()
-          : {
-              code: 1,
-              stdout: "",
-              stderr: "gh: Not Found (HTTP 404)",
-              notFound: false,
-            }
-        : undefined) ??
-      override(args) ??
-      (args.includes("POST") ? ok() : undefined) ??
-      codeScanningAnswer(args, state, false) ??
-      (args.some((a) => a.includes("/contents/"))
-        ? ok()
-        : ok(JSON.stringify(listed))),
-  );
+/** Everything else finished, CodeQL off and never run. */
+function codeQlOff(): GithubWorld {
+  return {
+    ...finishedWorld(),
+    defaultSetup: { state: "not-configured", languages: [] },
+    analyses: [],
+    runs: [],
+    codeQlWorkflowId: undefined,
+  };
 }
 
-function writes(gh: ReturnType<typeof createFakeGh>, method: string) {
-  return gh.calls.filter((call) => call.args.includes(method));
-}
-
-async function offer(
-  gh: ReturnType<typeof createFakeGh>,
-  answer: ConfirmResult = "yes",
-  questions: string[] = [],
-) {
-  const ctx = createFakeContext({
-    gh,
-    prompt: {
-      isInteractive: () => answer !== "no-terminal",
-      confirm: (question) => {
-        questions.push(question);
-        return Promise.resolve(answer);
-      },
-    },
-  });
-  const outcome = await offerProtection(ctx, "/repo", origin);
-  return { outcome, questions };
+function items(result: Awaited<ReturnType<typeof protect>>): readonly string[] {
+  const verdict = result.outcome.verdict;
+  return verdict.kind === "finished" ? [] : verdict.items;
 }
 
 void test("codeScanningRule: CodeQL, blocking on errors and on high or critical security alerts, as temple-bar's own `main` ruleset has", () => {
-  assert.deepEqual(codeScanningRule(), CODEQL_RULE);
+  assert.deepEqual(codeScanningRule(), {
+    type: "code_scanning",
+    parameters: {
+      code_scanning_tools: [
+        {
+          tool: "CodeQL",
+          alerts_threshold: "errors",
+          security_alerts_threshold: "high_or_higher",
+        },
+      ],
+    },
+  });
 });
 
-void test("CodeQL off: the one question names it, and a yes turns on default setup and says to run setup again", async () => {
-  const gh = github("off");
-  const { outcome, questions } = await offer(gh);
-  assert.deepEqual(questions, [
+void test("CodeQL off: the one question names the branch's languages, and a yes turns default setup on for them", async () => {
+  const result = await protect(codeQlOff());
+  assert.deepEqual(result.questions, [
     protectionQuestion({
       main: false,
       judge: false,
-      turnOnCodeQl: true,
+      codeQl: { kind: "turn-on", languages: BOTH, scan: BOTH },
       requireCodeQl: false,
+      checks: [],
+      squashDefaults: false,
     }),
   ]);
-  assert.match(questions[0] ?? "", /turn on CodeQL code scanning/);
-  const [patch] = writes(gh, "PATCH");
+  assert.match(
+    result.questions[0] ?? "",
+    /turn on CodeQL code scanning for actions and javascript-typescript/,
+  );
+  const [patch] = result.writes;
   assert.deepEqual(patch?.args, [
     "api",
     "--method",
@@ -114,195 +83,211 @@ void test("CodeQL off: the one question names it, and a yes turns on default set
     "--input",
     "-",
   ]);
-  assert.deepEqual(JSON.parse(patch.input ?? "null"), { state: "configured" });
-  assert.equal(outcome.kind, "created");
-  assert.match(outcome.message, /Turned on CodeQL code scanning/);
-  assert.match(outcome.message, /`pnpm exec temple-bar init` again/);
-  assert.equal(writes(gh, "PUT").length, 0, "not required before analysing");
-});
-
-void test("CodeQL on but not yet analysed: nothing asked or changed, and it says to run setup again", async () => {
-  const gh = github("waiting");
-  const { outcome, questions } = await offer(gh);
-  assert.deepEqual(questions, []);
-  assert.equal(outcome.kind, "exists");
-  assert.match(outcome.message, /CodeQL isn't required yet/);
-  assert.equal(writes(gh, "PATCH").length + writes(gh, "PUT").length, 0);
-});
-
-void test("CodeQL analysed: a yes adds its rule to setup's `main` ruleset, keeping the rules it has", async () => {
-  const gh = github("analysed");
-  const { outcome, questions } = await offer(gh);
-  assert.match(questions[0] ?? "", /add to the `main` ruleset: CodeQL's/);
-  const [put] = writes(gh, "PUT");
-  assert.equal(
-    put?.args[3],
-    `repos/acme/widgets/rulesets/${String(MAIN_RULESET_ID)}`,
-  );
-  assert.deepEqual(JSON.parse(put.input ?? "null"), {
-    rules: [
-      { type: "deletion" },
-      {
-        type: "pull_request",
-        parameters: { allowed_merge_methods: ["squash"] },
-      },
-      codeScanningRule(),
-    ],
+  assert.deepEqual(JSON.parse(patch.input ?? "null"), {
+    state: "configured",
+    languages: BOTH,
   });
-  assert.equal(outcome.kind, "created");
-  assert.match(outcome.message, /Required CodeQL's results/);
+  assert.equal(
+    result.outcome.said,
+    "Turned on CodeQL code scanning for actions and javascript-typescript.",
+  );
+  assert.equal(result.outcome.verdict.kind, "pending");
+  assert.equal(
+    result.writes.length,
+    1,
+    "its rule isn't required before analysing",
+  );
+});
+
+void test("CodeQL on with its first run under way: nothing asked or changed, and setup is pending", async () => {
+  const world = {
+    ...finishedWorld(),
+    analyses: [],
+    runs: [run(3, "in_progress")],
+    rulesets: [mainRuleset("checks"), judgeRuleset()],
+  };
+  const result = await protect(world);
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(items(result), [
+    "CodeQL hasn't analysed the default branch for actions and " +
+      `javascript-typescript yet, and its run is under way: ${RUN_URL}3. ` +
+      `Once it has finished, run ${RERUN_INIT} again.`,
+  ]);
+});
+
+void test("CodeQL analysed: a yes adds its rule to setup's `main` ruleset, keeping the rules it has, and setup finishes", async () => {
+  const world = {
+    ...finishedWorld(),
+    rulesets: [mainRuleset("checks"), judgeRuleset()],
+  };
+  const result = await protect(world);
+  assert.match(
+    result.questions[0] ?? "",
+    /add to the `main` ruleset: CodeQL's/,
+  );
+  const [put] = result.writes;
+  assert.equal(put?.args[3], `repos/acme/widgets/rulesets/${String(MAIN_ID)}`);
+  assert.deepEqual(JSON.parse(put.input ?? "null"), {
+    rules: [...mainRuleset("checks").rules, codeScanningRule()],
+  });
+  assert.match(result.outcome.said, /Required CodeQL's results/);
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
 void test("CodeQL analysed and no `main` ruleset yet: its rule goes into the ruleset being created", async () => {
-  const gh = github("analysed", [JUDGE]);
-  const { outcome, questions } = await offer(gh);
+  const world = { ...finishedWorld(), rulesets: [judgeRuleset()] };
+  const result = await protect(world);
   assert.match(
-    questions[0] ?? "",
+    result.questions[0] ?? "",
     /create the `main` ruleset \(.*CodeQL's results required/,
   );
-  const [post] = writes(gh, "POST");
+  const [post] = result.writes;
   const body = rulesetBody();
   assert.deepEqual(JSON.parse(post?.input ?? "null"), {
     ...body,
-    rules: [...body.rules, codeScanningRule()],
+    rules: withRequiredChecks(
+      [...body.rules, codeScanningRule()],
+      REQUIRED_CHECKS,
+    ),
   });
-  assert.equal(writes(gh, "PUT").length, 0);
-  assert.equal(outcome.kind, "created");
+  assert.deepEqual(writeTargets(result), ["POST repos/acme/widgets/rulesets"]);
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
 void test("CodeQL analysed but the branch's ruleset isn't setup's: left alone, with the steps, and setup ends non-zero", async () => {
-  const gh = github("analysed", [
-    { id: 9, target: "branch", name: "ours" },
-    JUDGE,
+  const ours = { ...mainRuleset("checks"), id: 9, name: "ours" };
+  const world = { ...finishedWorld(), rulesets: [ours, judgeRuleset()] };
+  const result = await protect(world);
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(items(result), [
+    "CodeQL has analysed the default branch, but its ruleset isn't one " +
+      "setup created, so setup leaves it alone. To require CodeQL's " +
+      "results:\nOn GitHub, under Settings > Rules > Rulesets, edit the " +
+      "`main` ruleset so that it:\n  - requires code scanning results from " +
+      'CodeQL, blocking a merge on\n    alerts at "Errors" and security ' +
+      'alerts at "High or higher"',
   ]);
-  const { outcome, questions } = await offer(gh);
-  assert.deepEqual(questions, []);
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /isn't one setup created/);
-  assert.match(outcome.message, /requires code scanning results from CodeQL/);
-  assert.equal(writes(gh, "PUT").length, 0);
 });
 
-void test("CodeQL already required: nothing asked, and nothing about CodeQL said", async () => {
-  const gh = github("required");
-  const { outcome, questions } = await offer(gh);
-  assert.deepEqual(questions, []);
-  assert.equal(outcome.kind, "exists");
-  assert.doesNotMatch(outcome.message, /CodeQL/);
+void test("CodeQL already required and analysed: nothing asked, and setup is finished", async () => {
+  const result = await protect(finishedWorld());
+  assert.deepEqual(result.questions, []);
   assert.equal(
-    gh.calls.filter((call) =>
-      call.args.some((a) => a.includes("/code-scanning/")),
-    ).length,
-    0,
-    "a required rule needs no further reads",
+    result.outcome.said,
+    "The rulesets for the default branch already exist; left them alone.",
   );
+  assert.equal(result.outcome.verdict.kind, "finished");
 });
 
-void test("a private repository: CodeQL is explained and left off, never asked about", async () => {
-  const gh = github("private");
-  const { outcome, questions } = await offer(gh);
-  assert.deepEqual(questions, []);
-  assert.equal(outcome.kind, "exists");
-  assert.match(outcome.message, /free only on public repositories/);
-  assert.equal(writes(gh, "PATCH").length, 0);
+void test("a private repository: CodeQL is left off, never asked about, and setup ends non-zero", async () => {
+  const result = await protect({ ...codeQlOff(), private: true });
+  assert.deepEqual(result.questions, []);
+  assert.deepEqual(writeTargets(result), []);
+  assert.ok(
+    items(result).includes(
+      "The repository is private, so setup can't protect it: Temple Bar " +
+        "sets up only public repositories.",
+    ),
+  );
 });
 
 void test("one yes covers everything at once, and the question names it all", async () => {
-  const gh = github("off", []);
-  const { outcome, questions } = await offer(gh);
-  assert.equal(questions.length, 1);
+  const world = { ...codeQlOff(), rulesets: [] };
+  const result = await protect(world);
+  assert.equal(result.questions.length, 1);
   assert.equal(
-    questions[0],
+    result.questions[0],
     "On GitHub now, create the `main` ruleset (pull request required, " +
       "squash merges only, linear history, signed commits, no force-push, " +
-      "no deletion, no bypass), create the judge's ruleset (the judge's " +
-      "check required, and branches up to date with `main`), and turn on " +
-      "CodeQL code scanning (GitHub's default setup; its results are " +
-      "required on a later run, once it has analysed the default branch)?",
+      'no deletion, no bypass, the "temple-bar gate" and "temple-bar ' +
+      'pr-title" checks required from GitHub Actions, on branches up to ' +
+      "date with `main`), create the judge's ruleset (the judge's check " +
+      "required, and branches up to date with `main`), and turn on CodeQL " +
+      "code scanning for actions and javascript-typescript (GitHub's " +
+      "default setup; its results are required on a later run, once it " +
+      "has analysed the default branch)?",
   );
-  assert.equal(writes(gh, "POST").length, 2);
-  assert.equal(writes(gh, "PATCH").length, 1);
+  assert.deepEqual(writeTargets(result), [
+    "POST repos/acme/widgets/rulesets",
+    "POST repos/acme/widgets/rulesets",
+    "PATCH repos/acme/widgets/code-scanning/default-setup",
+  ]);
   assert.match(
-    outcome.message,
+    result.outcome.said,
     /Created the "main: pull requests only" and "main: the judge" rulesets/,
   );
-  assert.match(outcome.message, /Turned on CodeQL/);
+  assert.match(result.outcome.said, /Turned on CodeQL/);
 });
 
-void test("a no changes nothing and says how to turn CodeQL on by hand", async () => {
-  const gh = github("off");
-  const { outcome } = await offer(gh, "no");
-  assert.equal(outcome.kind, "declined");
-  assert.match(outcome.message, /Settings > Advanced Security/);
-  assert.equal(writes(gh, "PATCH").length, 0);
+void test("a no changes nothing, says how to set CodeQL up by hand, and ends non-zero", async () => {
+  const result = await protect(codeQlOff(), { answer: "no" });
+  assert.deepEqual(writeTargets(result), []);
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.ok(
+    items(result).includes(
+      "OK, nothing was changed on GitHub. To do it yourself:\nOn GitHub, " +
+        "under Settings > Advanced Security, set up CodeQL analysis with " +
+        'the "Default" setup, scanning actions and javascript-typescript.',
+    ),
+  );
 });
 
 void test("no terminal changes nothing and names the flag an agent passes after asking", async () => {
-  const gh = github("off");
-  const { outcome } = await offer(gh, "no-terminal");
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /`pnpm exec temple-bar init --create-ruleset`/);
-  assert.equal(writes(gh, "PATCH").length, 0);
+  const result = await protect(codeQlOff(), { answer: "no-terminal" });
+  assert.deepEqual(writeTargets(result), []);
+  assert.deepEqual(items(result), [
+    "CodeQL code scanning is off.",
+    "No terminal to ask in, so nothing was changed on GitHub. An agent: " +
+      "ask the user, and only if they say yes run `pnpm exec temple-bar " +
+      "init --create-ruleset`. Or do it yourself:\nOn GitHub, under " +
+      "Settings > Advanced Security, set up CodeQL analysis with the " +
+      '"Default" setup, scanning actions and javascript-typescript.',
+  ]);
 });
 
-void test("nothing CodeQL can analyse yet (GitHub's 422) is a later run's job, not a failure", async () => {
-  const gh = github("off", [MAIN, JUDGE], (args) =>
-    args.includes("PATCH")
-      ? {
-          code: 1,
-          stdout: "",
-          stderr: "gh: not in the required state (HTTP 422)",
-          notFound: false,
-        }
-      : undefined,
-  );
-  const { outcome } = await offer(gh);
-  assert.equal(outcome.kind, "created");
-  assert.match(outcome.message, /no code it can analyse/);
-  assert.match(outcome.message, /`pnpm exec temple-bar init` again/);
-});
-
-void test("turning CodeQL on failing otherwise ends setup non-zero, with GitHub's error and the steps", async () => {
-  const gh = github("off", [MAIN, JUDGE], (args) =>
-    args.includes("PATCH")
-      ? {
-          code: 1,
-          stdout: "",
-          stderr: "gh: Must have admin rights (HTTP 403)",
-          notFound: false,
-        }
-      : undefined,
-  );
-  const { outcome } = await offer(gh);
-  assert.equal(outcome.kind, "not-created");
-  assert.match(
-    outcome.message,
-    /^Turning on CodeQL failed:\ngh: Must have admin rights/,
-  );
-  assert.match(
-    outcome.message,
-    /To do the rest yourself:\nOn GitHub, under Settings > Advanced Security/,
-  );
-});
+for (const [what, stderr] of [
+  ["a 422", "gh: not in the required state (HTTP 422)"],
+  ["a 403", "gh: Must have admin rights (HTTP 403)"],
+] as const) {
+  void test(`turning CodeQL on refused with ${what} is reported with GitHub's text and the steps, and ends non-zero`, async () => {
+    const result = await protect(codeQlOff(), {
+      override: (call) =>
+        call.method === "PATCH" ? failure(stderr) : undefined,
+    });
+    assert.equal(result.outcome.verdict.kind, "unfinished");
+    assert.equal(
+      items(result)[0],
+      "GitHub refused to turn on CodeQL for actions and " +
+        `javascript-typescript:\n${stderr}\nTo do the rest yourself:\n` +
+        "On GitHub, under Settings > Advanced Security, set up CodeQL " +
+        'analysis with the "Default" setup, scanning actions and ' +
+        "javascript-typescript.",
+    );
+  });
+}
 
 void test("CodeQL's state unreadable: the rulesets still go ahead, and setup ends non-zero saying why", async () => {
-  const gh = github("off", [], (args) =>
-    args.some((a) => a.endsWith("/code-scanning/default-setup")) &&
-    !args.includes("PATCH")
-      ? {
-          code: 1,
-          stdout: "",
-          stderr: "gh: Bad credentials (HTTP 401)",
-          notFound: false,
-        }
-      : undefined,
+  const world = { ...codeQlOff(), rulesets: [] };
+  const result = await protect(world, {
+    override: (call) =>
+      call.method === "GET" &&
+      call.path.endsWith("/code-scanning/default-setup")
+        ? failure("gh: Bad credentials (HTTP 401)")
+        : undefined,
+  });
+  assert.deepEqual(writeTargets(result), [
+    "POST repos/acme/widgets/rulesets",
+    "POST repos/acme/widgets/rulesets",
+  ]);
+  assert.equal(result.outcome.verdict.kind, "unfinished");
+  assert.equal(
+    items(result)[0],
+    "Couldn't read CodeQL's state from GitHub, so setup can't tell whether " +
+      "protection is finished:\ngh: Bad credentials (HTTP 401)\nRun " +
+      `${RERUN_INIT} again once GitHub answers.`,
   );
-  const { outcome } = await offer(gh);
-  assert.equal(writes(gh, "POST").length, 2);
-  assert.equal(writes(gh, "PATCH").length, 0);
-  assert.equal(outcome.kind, "not-created");
-  assert.match(outcome.message, /Couldn't read CodeQL's state from GitHub/);
-  assert.match(outcome.message, /Bad credentials/);
 });
 
 const SEMGREP = { tool: "Semgrep", alerts_threshold: "all" };
@@ -311,24 +296,17 @@ const scanning = (...tools: unknown[]) => ({
   parameters: { code_scanning_tools: tools },
 });
 
-/** Answers reads of setup's `main` ruleset with `body` once `now` is true. */
-function mainRuleset(body: object, now = () => true) {
-  const path = `repos/acme/widgets/rulesets/${String(MAIN_RULESET_ID)}`;
-  return (args: readonly string[]) =>
-    now() && args.includes(path) && !args.includes("PUT")
-      ? ok(JSON.stringify(body))
-      : undefined;
-}
-
 void test("CodeQL analysed and the `main` ruleset already scans with another tool: CodeQL joins that rule, not a second one", async () => {
-  const rules = [{ type: "deletion" }, scanning(SEMGREP)];
-  const gh = github("analysed", [MAIN, JUDGE], mainRuleset({ rules }));
-  await offer(gh);
-  const [put] = writes(gh, "PUT");
-  assert.ok(put);
+  const main = { ...mainRuleset("checks") };
+  main.rules = [...main.rules, scanning(SEMGREP)];
+  const result = await protect({
+    ...finishedWorld(),
+    rulesets: [main, judgeRuleset()],
+  });
+  const [put] = result.writes;
   const codeQl = codeScanningRule().parameters?.code_scanning_tools as [];
-  assert.deepEqual(JSON.parse(put.input ?? "null"), {
-    rules: [{ type: "deletion" }, scanning(SEMGREP, ...codeQl)],
+  assert.deepEqual(JSON.parse(put?.input ?? "null"), {
+    rules: [...mainRuleset("checks").rules, scanning(SEMGREP, ...codeQl)],
   });
 });
 
@@ -343,16 +321,23 @@ for (const [strength, alerts] of [
     void test(`a ${strength} CodeQL entry added to the \`main\` ruleset after setup asked is kept as it is, written ${write}, beside the other tool and rules`, async () => {
       const codeQl = { tool: "CodeQL", alerts_threshold: alerts };
       const reread = [{ type: "deletion" }, scanning(codeQl, SEMGREP)];
-      const questions: string[] = [];
-      const answer = mainRuleset(
-        { enforcement: "active", rules: reread },
-        () => questions.length > 0,
-      );
-      const gh = github("analysed", [MAIN, JUDGE], answer, checksLanded);
-      await offer(gh, "yes", questions);
-      const [put] = writes(gh, "PUT");
-      assert.ok(put);
-      const { rules } = JSON.parse(put.input ?? "null") as {
+      const world = {
+        ...finishedWorld(),
+        files: checksLanded
+          ? finishedWorld().files
+          : finishedWorld().files.filter(
+              (file) => file === WORKFLOWS[0] || !WORKFLOWS.includes(file),
+            ),
+        rulesets: [mainRuleset("none"), judgeRuleset()],
+      };
+      const result = await protect(world, {
+        onQuestion: (live) => {
+          const main = live.rulesets.find((entry) => entry.id === MAIN_ID);
+          if (main !== undefined) main.rules = reread;
+        },
+      });
+      const put = result.writes.find((call) => call.args.includes("PUT"));
+      const { rules } = JSON.parse(put?.input ?? "null") as {
         rules: { type: string }[];
       };
       const checks = (rule: { type: string }) =>
@@ -371,7 +356,6 @@ void test("the combined existing-main question has one addition naming CodeQL an
   const question = protectionQuestion({
     main: false,
     judge: false,
-    turnOnCodeQl: false,
     requireCodeQl: true,
     checks: REQUIRED_CHECKS,
   });
@@ -379,5 +363,23 @@ void test("the combined existing-main question has one addition naming CodeQL an
   assert.match(
     question,
     /CodeQL's results required.*the "temple-bar gate" and "temple-bar pr-title" checks required from GitHub Actions, on branches up to date with `main`/,
+  );
+});
+
+void test("adding a language is its own part of the question", () => {
+  assert.equal(
+    protectionQuestion({
+      main: false,
+      judge: false,
+      codeQl: { kind: "add", languages: ["actions"], scan: BOTH },
+      requireCodeQl: false,
+    }),
+    "On GitHub now, have CodeQL also scan actions?",
+  );
+});
+
+void test("the world's files: setup's pull request merged means all three workflows are on the branch", () => {
+  assert.ok(
+    WORKFLOWS.every((file) => afterSetupMergeWorld().files.includes(file)),
   );
 });

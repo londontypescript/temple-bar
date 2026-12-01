@@ -15,18 +15,8 @@
 //   this one rule, and only this one: the `main` ruleset stays with nobody
 //   allowed past it.
 
-import type { Context } from "../context.ts";
-import {
-  GITHUB_ACTIONS_APP_ID,
-  JUDGE_CHECK,
-  JUDGE_WORKFLOW_PATH,
-} from "../judge/workflow.ts";
+import { GITHUB_ACTIONS_APP_ID, JUDGE_CHECK } from "../judge/workflow.ts";
 import type { RulesetBody } from "./github-ruleset.ts";
-import {
-  workflowOnDefaultBranch,
-  type WorkflowRead,
-} from "./required-checks.ts";
-import { RERUN_INIT, type GithubOrigin } from "./requirements.ts";
 
 export const JUDGE_RULESET_NAME = "main: the judge";
 
@@ -38,12 +28,6 @@ export const MANUAL_JUDGE_RULESET_STEPS =
   `"${JUDGE_RULESET_NAME}" targeting the default branch that:\n` +
   `  - requires the status check "${JUDGE_CHECK}" from GitHub Actions\n` +
   "  - requires branches to be up to date before merging";
-
-export const JUDGE_WAITING =
-  `The judge's check isn't required yet: ${JUDGE_WORKFLOW_PATH} isn't on ` +
-  "the default branch, and requiring a check that never runs would block " +
-  "every pull request. Once the setup pull request is merged, run " +
-  `${RERUN_INIT} again to require it.`;
 
 export function judgeRulesetBody(): RulesetBody {
   return {
@@ -83,25 +67,4 @@ interface NamedRuleset {
 /** Best-effort, by name: setup is what creates it, under this name. */
 export function hasJudgeRuleset(rulesets: readonly NamedRuleset[]): boolean {
   return rulesets.some((entry) => entry.name === JUDGE_RULESET_NAME);
-}
-
-/** Whether the judge workflow is on the default branch, where
- * pull_request_target reads it from. Only "not found" is the wait for the
- * setup pull request; a read that failed otherwise is unreadable. */
-export async function judgeOnDefaultBranch(
-  ctx: Context,
-  repoRoot: string,
-  origin: GithubOrigin,
-): Promise<WorkflowRead> {
-  return workflowOnDefaultBranch(ctx, repoRoot, origin, JUDGE_WORKFLOW_PATH);
-}
-
-/** Setup can't tell whether requiring the judge's check would block every
- * pull request, so it requires nothing and ends non-zero. */
-export function judgeUnreadable(reason: string): string {
-  return (
-    `Couldn't read GitHub to tell whether ${JUDGE_WORKFLOW_PATH} is on the ` +
-    "default branch, so setup didn't require the judge's check:\n" +
-    `${reason}\nRun ${RERUN_INIT} again once GitHub answers.`
-  );
 }

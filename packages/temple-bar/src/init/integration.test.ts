@@ -19,8 +19,8 @@ import test from "node:test";
 import { freshAgentsMd } from "./agents-template.ts";
 import { createInitCommand } from "./command.ts";
 import { COMPANION_FILES } from "./companion-docs.ts";
-import { JUDGE_RULESET_NAME } from "./judge-ruleset.ts";
-import { codeScanningAnswer } from "./testing/code-scanning-fake.ts";
+import { finishedWorld } from "./testing/github-world-presets.ts";
+import { worldAnswer } from "./testing/github-world.ts";
 import { ACME_WIDGETS, PNPM_USER_AGENT } from "./testing/command-fixture.ts";
 import { CHECKED_WORKFLOWS } from "./workflows.ts";
 import { createRealContext } from "../context.ts";
@@ -52,7 +52,7 @@ function makeRepo(withCommit: boolean): string {
 }
 
 /** gh installed and signed in; GitHub already has both rulesets, and
- * requires CodeQL. */
+ * requires CodeQL: protection is finished. */
 function fakeGhScript(args: readonly string[]): GhResult {
   if (args[0] === "--version") {
     return { code: 0, stdout: "gh 2.0.0", stderr: "", notFound: false };
@@ -73,22 +73,14 @@ function fakeGhScript(args: readonly string[]): GhResult {
       return { code: 0, stdout: ACME_WIDGETS, stderr: "", notFound: false };
     }
   }
-  const codeScanning = codeScanningAnswer(args, "required");
-  if (codeScanning !== undefined) {
-    return codeScanning;
-  }
-  if (args.some((a) => a.endsWith("/rulesets"))) {
-    return {
+  return (
+    worldAnswer(finishedWorld(), args) ?? {
       code: 0,
-      stdout: JSON.stringify([
-        { target: "branch", name: "main: pull requests only" },
-        { target: "branch", name: JUDGE_RULESET_NAME },
-      ]),
+      stdout: "",
       stderr: "",
       notFound: false,
-    };
-  }
-  return { code: 0, stdout: "", stderr: "", notFound: false };
+    }
+  );
 }
 
 /** The real context, run as `pnpm exec` runs setup, whatever runs the
