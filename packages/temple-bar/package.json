@@ -1,6 +1,6 @@
 {
   "name": "@londontypescript/temple-bar",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Temple Bar is the London TypeScript workflow, enforced on AI coding agents via git hooks, a quality gate and GitHub rules.",
   "keywords": [
     "typescript",
