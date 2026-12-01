@@ -9,10 +9,7 @@
 // (a list of every run is crowded by Dependabot's), ignoring forks' runs.
 
 import type { Context } from "../context.ts";
-import {
-  canonicalLanguage,
-  JAVASCRIPT_TYPESCRIPT,
-} from "./codeql-languages.ts";
+import { canonicalLanguage, languageNames } from "./codeql-languages.ts";
 import {
   couldntRead,
   fullPage,
@@ -241,11 +238,7 @@ export type LanguageStatus =
 const GOOD_CONCLUSIONS = new Set(["success", "neutral", "skipped"]);
 
 function categoriesOf(language: string): string[] {
-  return language === JAVASCRIPT_TYPESCRIPT
-    ? [JAVASCRIPT_TYPESCRIPT, "javascript", "typescript"].map(
-        (name) => `/language:${name}`,
-      )
-    : [`/language:${language}`];
+  return languageNames(language).map((name) => `/language:${name}`);
 }
 
 /** Whether default setup's list covers a language, its aliases counted. */

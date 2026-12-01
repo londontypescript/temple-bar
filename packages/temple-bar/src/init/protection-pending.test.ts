@@ -89,6 +89,23 @@ void test("F0 (b): CodeQL turned off while the question was open is never finish
   });
 });
 
+void test("F0: a list holding only a language's alternative names covers it, so nothing is missing", async () => {
+  const world = {
+    ...finishedWorld(),
+    defaultSetup: {
+      state: "configured",
+      languages: ["actions", "javascript", "typescript"],
+    },
+  };
+  const result = await protect(world);
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "finished",
+    languages: ["actions", "javascript-typescript"],
+  });
+  assert.deepEqual(result.questions, [], "nothing offered");
+  assert.deepEqual(writeTargets(result), []);
+});
+
 /** Runs `change` on the world just before the read numbered `nth` of a
  * path ending `end`: with no question asked, the second read of any path is
  * the verification read. */
@@ -200,29 +217,65 @@ void test("P2a: setup turns CodeQL on for the branch's languages, and the reply'
   });
 });
 
-void test("P2a: `actions` added beside GitHub's own aliases, sent back unchanged", async () => {
+const ACTIONS_ADDED =
+  "CodeQL hasn't analysed the default branch yet: setup has just added " +
+  "actions to the languages it scans. Once that analysis has finished " +
+  "(the CodeQL run in the repository's Actions tab), run " +
+  `${RERUN_INIT} again.`;
+
+function sentLanguages(result: Awaited<ReturnType<typeof protect>>) {
+  const patch = result.writes.find((call) =>
+    String(call.args[3]).endsWith("/code-scanning/default-setup"),
+  );
+  return JSON.parse(patch?.input ?? "null") as unknown;
+}
+
+// The live trial's step 8: after a TypeScript pull request merged, GitHub
+// set default setup's languages itself to its three names for one
+// extractor, and its PATCH refuses two of them with a 422, as the fake
+// world does.
+void test("P2a: `actions` added beside GitHub's own aliases, sent under the one name GitHub accepts", async () => {
   const world = {
     ...afterSetupMergeWorld(),
     rulesets: [],
     analyses: [analysis("javascript-typescript")],
   };
-  const result = await protect(world);
-  const patch = result.writes.find((call) =>
-    String(call.args[3]).endsWith("/code-scanning/default-setup"),
-  );
-  assert.deepEqual(JSON.parse(patch?.input ?? "null"), {
-    state: "configured",
-    languages: [...TS_ALIASES, "actions"],
+  assert.deepEqual(world.defaultSetup.languages, TS_ALIASES);
+  const result = await protect(world, { approved: true });
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [ACTIONS_ADDED],
   });
-  const verdict = result.outcome.verdict;
-  assert.equal(verdict.kind, "pending");
-  assert.deepEqual("items" in verdict ? verdict.items : [], [
-    "CodeQL hasn't analysed the default branch yet: setup has just added " +
-      "actions to the languages it scans. Once that analysis has finished " +
-      "(the CodeQL run in the repository's Actions tab), run " +
-      `${RERUN_INIT} again.`,
-  ]);
+  assert.deepEqual(sentLanguages(result), {
+    state: "configured",
+    languages: ["javascript-typescript", "actions"],
+  });
   assert.equal(result.world.rulesets.length, 2, "both rulesets created");
+});
+
+void test("P2a: every language GitHub lists under alternative names is sent once, under its standard name, and analysed under any of them", async () => {
+  const world = {
+    ...afterSetupMergeWorld(),
+    rulesets: [],
+    defaultSetup: {
+      state: "configured",
+      languages: ["java", "java-kotlin", "kotlin", "cpp", ...TS_ALIASES],
+    },
+    analyses: [
+      analysis("java"),
+      analysis("cpp"),
+      analysis("javascript-typescript"),
+    ],
+  };
+  const result = await protect(world, { approved: true });
+  assert.deepEqual(result.outcome.verdict, {
+    kind: "pending",
+    items: [ACTIONS_ADDED],
+  });
+  assert.deepEqual(sentLanguages(result), {
+    state: "configured",
+    languages: ["java-kotlin", "c-cpp", "javascript-typescript", "actions"],
+  });
 });
 
 void test("P2b: a covered language with no analysis and a run under way is pending, naming the run", async () => {

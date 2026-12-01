@@ -1,6 +1,6 @@
 # ADR 0011: Which copy of the checks judges a pull request
 
-Date: 2026-10-01, revised 2026-10-04 and 2026-10-05, amended 2026-11-28. Status: accepted (decisions 41 and 42;
+Date: 2026-10-01, revised 2026-10-04 and 2026-10-05, amended 2026-12-01. Status: accepted (decisions 41 and 42;
 [#55](https://github.com/londontypescript/temple-bar/issues/55)). Built in
 [#147](https://github.com/londontypescript/temple-bar/issues/147) and
 [#148](https://github.com/londontypescript/temple-bar/issues/148); see
@@ -120,7 +120,7 @@ the pull request. `temple-bar merge` never bypasses.
   imitate either approval. Until agents have their own identity that is
   detection, not prevention. See "Reporting bypass merges" below.
 
-2026-11-28: Setup reports a judge ruleset whose bypass list differs from
+2026-12-01: Setup reports a judge ruleset whose bypass list differs from
 setup's (only the repository admin role, through pull requests only) and
 ends non-zero. It puts the list back only on a repository admin's yes at a
 terminal, in a question naming the repository and the actor, never on a

@@ -17,18 +17,39 @@ import {
 } from "./protection-items.ts";
 
 const ACTIONS = "actions";
-export const JAVASCRIPT_TYPESCRIPT = "javascript-typescript";
+const JAVASCRIPT_TYPESCRIPT = "javascript-typescript";
 
-/** GitHub lists the one JavaScript and TypeScript extractor under three
- * names, so all three count as one language. */
+/** CodeQL's alternative names for a language, from its documentation:
+ * each is the same extractor as its standard name. GitHub's default setup
+ * read lists them (after a TypeScript merge it listed `javascript` and
+ * `typescript` beside `javascript-typescript`), but its PATCH accepts only
+ * the standard names and refuses the rest with a 422. A Map, so a name
+ * GitHub lists can never match an object's own properties. */
+const ALTERNATIVE_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["c-cpp", ["c", "cpp"]],
+  ["java-kotlin", ["java", "kotlin"]],
+  [JAVASCRIPT_TYPESCRIPT, ["javascript", "typescript"]],
+]);
+
+/** A language's standard name: an alternative name maps to it, and every
+ * other name, standard or unknown, is left as it is. */
 export function canonicalLanguage(name: string): string {
-  return name === "javascript" || name === "typescript"
-    ? JAVASCRIPT_TYPESCRIPT
-    : name;
+  for (const [standard, alternatives] of ALTERNATIVE_NAMES) {
+    if (alternatives.includes(name)) {
+      return standard;
+    }
+  }
+  return name;
 }
 
+/** Each language once, under its standard name, in the order first listed. */
 export function canonicalLanguages(names: readonly string[]): string[] {
   return [...new Set(names.map(canonicalLanguage))];
+}
+
+/** Every name a language goes by: its standard name, then its alternatives. */
+export function languageNames(language: string): string[] {
+  return [language, ...(ALTERNATIVE_NAMES.get(language) ?? [])];
 }
 
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;

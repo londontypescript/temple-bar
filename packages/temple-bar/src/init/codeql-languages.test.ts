@@ -9,6 +9,7 @@ import {
   canonicalLanguages,
   detectLanguages,
   isEmptyRepository,
+  languageNames,
   readBranchFiles,
   readLanguageList,
 } from "./codeql-languages.ts";
@@ -119,7 +120,7 @@ void test("an empty repository holds nothing", () => {
   assert.ok(!isEmptyRepository("gh: Git Repository is empty. (HTTP 404)"));
 });
 
-void test("GitHub's three names for one extractor are one language; others pass through", () => {
+void test("CodeQL's alternative names are each one language under its standard name; others pass through", () => {
   assert.deepEqual(
     canonicalLanguages([
       "javascript",
@@ -127,9 +128,29 @@ void test("GitHub's three names for one extractor are one language; others pass 
       "typescript",
       "actions",
       "python",
+      "kotlin",
+      "java",
+      "c",
+      "cpp",
+      "c-cpp",
+      "constructor",
     ]),
-    ["javascript-typescript", "actions", "python"],
+    [
+      "javascript-typescript",
+      "actions",
+      "python",
+      "java-kotlin",
+      "c-cpp",
+      "constructor",
+    ],
   );
+  assert.deepEqual(languageNames("java-kotlin"), [
+    "java-kotlin",
+    "java",
+    "kotlin",
+  ]);
+  assert.deepEqual(languageNames("actions"), ["actions"]);
+  assert.deepEqual(languageNames("constructor"), ["constructor"]);
 });
 
 void test("the tree read: blobs only, and an empty repository's 409 is no files", async () => {

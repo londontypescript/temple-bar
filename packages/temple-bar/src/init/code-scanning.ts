@@ -163,8 +163,8 @@ function runIdOf(stdout: string): number {
 
 /** Reads default setup and CodeQL's runs again just before writing: the
  * user may take minutes to answer. Adding a language sends GitHub's own
- * list as just read, unchanged, plus the missing names, so a language
- * GitHub lists (under any of its names) is never dropped or renamed;
+ * list as just read, in order, each language once under its standard name,
+ * plus the missing names, so no language GitHub lists stops being scanned;
  * turning CodeQL on sends only the languages the yes named. */
 export async function changeCodeQl(
   ctx: Context,
@@ -231,7 +231,16 @@ export async function changeCodeQl(
       state: "configured",
       // Turning CodeQL on scans exactly what the yes named; whatever an
       // off default setup still lists was never part of that question.
-      languages: turnedOn ? main : [...setup.value.languages, ...missing],
+      // Adding sends GitHub's list as read, each language under the one
+      // name the PATCH accepts: GitHub's own read can list a language's
+      // alternative names (`javascript` and `typescript` beside
+      // `javascript-typescript`), and refuses them back with a 422
+      // ("`javascript` is not a possible value"). Each is the same
+      // extractor as its standard name, so every language read is still
+      // scanned.
+      languages: turnedOn
+        ? main
+        : canonicalLanguages([...setup.value.languages, ...missing]),
     }),
   );
   if (result.code !== 0) {

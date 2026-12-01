@@ -30,10 +30,17 @@ function completed(conclusion: string, iso: string): CodeQlRuns {
   return { newestCompleted: { conclusion, startedAt: at(iso), url: "u" } };
 }
 
-void test("coverage counts GitHub's three names for JavaScript and TypeScript as one", () => {
+void test("coverage counts each of a language's names as that language", () => {
   for (const name of ["javascript", "typescript", "javascript-typescript"]) {
     assert.ok(isCovered([name], "javascript-typescript"));
   }
+  for (const name of ["java", "kotlin", "java-kotlin"]) {
+    assert.ok(isCovered([name], "java-kotlin"));
+  }
+  for (const name of ["c", "cpp", "c-cpp"]) {
+    assert.ok(isCovered([name], "c-cpp"));
+  }
+  assert.ok(!isCovered(["java"], "javascript-typescript"));
   assert.ok(isCovered(["actions"], "actions"));
   assert.ok(!isCovered(["javascript"], "actions"));
   assert.ok(!isCovered([], "javascript-typescript"));

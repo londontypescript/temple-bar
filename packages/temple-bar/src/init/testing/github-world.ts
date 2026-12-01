@@ -83,6 +83,20 @@ export const failure = (stderr: string): GhResult => ({
 
 export const NOT_FOUND = failure("gh: Not Found (HTTP 404)");
 
+/** The names GitHub's default setup PATCH accepts, in the order its 422 lists
+ * them (recorded by the live trial). */
+const PATCH_LANGUAGES = [
+  "actions",
+  "c-cpp",
+  "csharp",
+  "go",
+  "java-kotlin",
+  "javascript-typescript",
+  "python",
+  "ruby",
+  "swift",
+];
+
 /** A call as the world sees it. */
 export interface WorldCall {
   readonly method: string;
@@ -297,12 +311,25 @@ function write(world: GithubWorld, call: WorldCall): GhResult | undefined {
     return ok(world.rulesets[index]);
   }
   if (call.method === "PATCH" && rest === "/code-scanning/default-setup") {
-    world.defaultSetup = {
-      state: String(body.state),
-      languages: Array.isArray(body.languages)
-        ? body.languages.map(String)
-        : world.defaultSetup.languages,
-    };
+    const languages = Array.isArray(body.languages)
+      ? body.languages.map(String)
+      : world.defaultSetup.languages;
+    // GitHub's read lists `javascript` and `typescript`, but its PATCH
+    // refuses them, as the live trial showed.
+    const refused = languages.flatMap((name, index) =>
+      PATCH_LANGUAGES.includes(name)
+        ? []
+        : [
+            `Invalid property /languages/${String(index)}: \`${name}\` is not ` +
+              `a possible value. Must be one of the following: ${PATCH_LANGUAGES.join(", ")}.`,
+          ],
+    );
+    if (refused.length > 0) {
+      return failure(
+        `gh: Invalid request.\n\n${refused.join("\n")} (HTTP 422)`,
+      );
+    }
+    world.defaultSetup = { state: String(body.state), languages };
     return ok({
       run_id: world.patchRunId,
       run_url: "https://api.github.com/run",

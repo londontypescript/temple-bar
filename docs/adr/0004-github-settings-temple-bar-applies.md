@@ -1,6 +1,6 @@
 # ADR 0004: Which GitHub settings temple-bar applies
 
-Date: 2026-10-01, amended 2026-11-12, 2026-11-13 and 2026-11-28. Status: accepted
+Date: 2026-10-01, amended 2026-11-12, 2026-11-13 and 2026-12-01. Status: accepted
 (decisions 25, 34 and 40).
 
 ## Context
@@ -27,7 +27,7 @@ looser, except on setup's own pull request, while the judge workflow is
 still on its way to the default branch: CI's token can't read whether
 CodeQL has analysed yet, and that pull request is the one whose merge lets
 setup finish.
-2026-11-28: Setup sets CodeQL's languages from what is on `main`: `actions`
+2026-12-01: Setup sets CodeQL's languages from what is on `main`: `actions`
 when workflows are there, and `javascript-typescript` when GitHub's language
 list or `main`'s files show TypeScript or JavaScript. Each run offers to add
 a missing language under the same yes and never removes one. Setup never
