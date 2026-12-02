@@ -127,6 +127,24 @@ void test("a refused taskkill fails at once, without waiting out the limits", as
   assert.doesNotMatch(String(error), /still running/);
 });
 
+void test("a taskkill that throws as it starts fails with its reason, never an unhandled rejection", async () => {
+  const primary = new FakeChild();
+  const launch = ((command: string) => {
+    if (command === "taskkill") throw new Error("spawn EINVAL");
+    return primary as unknown as ChildProcess;
+  }) as typeof spawn;
+  const error = await createRunner(
+    "win32",
+    launch,
+    QUICK,
+  )(request(20)).then(
+    () => assert.fail("a stop that never started was reported as done"),
+    (caught: unknown) => caught,
+  );
+  assert.ok(error instanceof CleanupFailed);
+  assert.match(String(error), /could not run taskkill: spawn EINVAL/);
+});
+
 void test("a successful taskkill on deadline returns a timed-out result", async () => {
   const world = fakes((killer, primary) => {
     primary.finish(1);

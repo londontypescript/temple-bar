@@ -68,6 +68,37 @@ export function logStep(text: string): void {
   process.stderr.write(`[e2e] ${text}\n`);
 }
 
+/** The process groups of POSIX commands still running. Each command leads
+ * its own group, so ending the test process doesn't end it: these are killed
+ * when the test process exits or is interrupted. A group a command starts
+ * itself (pnpm pack:local's own runner does) escapes this, an accepted
+ * limitation. */
+const liveGroups = new Set<number>();
+
+function killLiveGroups(): void {
+  for (const pid of liveGroups) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }
+  liveGroups.clear();
+}
+
+let cleanupInstalled = false;
+
+function installCleanup(): void {
+  if (cleanupInstalled) return;
+  cleanupInstalled = true;
+  process.on("exit", killLiveGroups);
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.once(signal, () => {
+      killLiveGroups();
+      process.kill(process.pid, signal);
+    });
+}
+
 export function run(
   command: string,
   args: readonly string[],
@@ -77,7 +108,10 @@ export function run(
   const deadline = options.deadline ?? DEFAULT_DEADLINE;
   const commandLine = [command, ...args].join(" ");
   const began = Date.now();
-  if (options.step !== undefined) logStep(`start: ${options.step}`);
+  const name = options.step ?? commandLine;
+  // Every command logs its start, so a test cut short by its own timeout
+  // shows the last command begun, even one whose deadline lies beyond it.
+  logStep(`start: ${name}`);
   return new Promise((resolve, reject) => {
     const child = spawn(
       useShell ? quoteForWindowsShell(command) : command,
@@ -93,6 +127,11 @@ export function run(
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+    const group = useShell ? undefined : child.pid;
+    if (group !== undefined) {
+      installCleanup();
+      liveGroups.add(group);
+    }
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -128,12 +167,11 @@ export function run(
       const stop = [stopOutcome?.detail, problem]
         .filter((part) => part !== undefined)
         .join("; ");
-      if (options.step !== undefined)
-        logStep(`timed out: ${options.step} (${elapsed})`);
+      logStep(`timed out: ${name} (${elapsed})`);
       reject(
         new StepTimedOut(
           [
-            `${options.step ?? commandLine}: did not finish within ${seconds(deadline)}; ${stop}.`,
+            `${name}: did not finish within ${seconds(deadline)}; ${stop}.`,
             `command: ${commandLine}`,
             `cwd: ${options.cwd}`,
             `elapsed: ${elapsed}`,
@@ -147,6 +185,14 @@ export function run(
     };
 
     const timer = setTimeout(() => {
+      // A Windows pid may belong to another process once its own has gone,
+      // so a command that exited is never stopped by pid.
+      if (exited && useShell) {
+        timedOut(
+          "it exited, but a process it started still holds its output open; nothing was stopped, since its pid may have been reused",
+        );
+        return;
+      }
       treeStop = stopTree({
         pid: child.pid,
         platform: process.platform,
@@ -196,6 +242,7 @@ export function run(
       resolve({ code: 127, stdout, stderr: `${stderr}${error.message}\n` });
     });
     child.on("close", (code) => {
+      if (group !== undefined) liveGroups.delete(group);
       closed = true;
       exited = true;
       if (settled) return;

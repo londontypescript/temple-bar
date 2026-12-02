@@ -10,12 +10,14 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { run, StepTimedOut } from "./run.ts";
 
-// Starts a grandchild that never ends, says both pids, then never ends either.
+// Starts a grandchild that outlives any deadline, says both pids, then
+// outlives it too. Each ends itself after two minutes, so a stop that
+// regresses can't leave them running for good.
 const SLEEPER = `
 const { spawn } = require("node:child_process");
-const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore" });
 console.log("partial output: child " + process.pid + " grandchild " + grandchild.pid);
-setInterval(() => {}, 1000);
+setTimeout(() => {}, 120000);
 `;
 
 function running(pid: number): boolean {
@@ -29,7 +31,7 @@ function running(pid: number): boolean {
 
 void test(
   "a command past its deadline fails naming its step, command and output so far, and leaves nothing running",
-  { timeout: 20_000 },
+  { timeout: 60_000 },
   async (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), "e2e-run-deadline-"));
     t.after(() => {
@@ -41,14 +43,15 @@ void test(
       cwd: dir,
       env: process.env,
       step: "sleep forever",
-      deadline: 1_500,
+      // Long enough for a loaded runner to start both processes first.
+      deadline: 10_000,
     }).then(
       () => assert.fail("a command that never ends was reported as finished"),
       (caught: unknown) => caught,
     );
     assert.ok(error instanceof StepTimedOut, String(error));
     const message = error.message;
-    assert.match(message, /^sleep forever: did not finish within 1\.5 s; /);
+    assert.match(message, /^sleep forever: did not finish within 10 s; /);
     assert.ok(
       message.includes(`command: ${process.execPath} ${script}`),
       message,

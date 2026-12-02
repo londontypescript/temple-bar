@@ -69,16 +69,28 @@ export function stopTree(request: StopRequest): TreeStop {
         detail: `taskkill did not finish within ${seconds(request.limit)}`,
       });
     }, request.limit);
-    const started = (request.launch ?? spawn)(
-      "taskkill",
-      ["/pid", String(pid), "/T", "/F"],
-      {
-        env: request.env,
-        cwd: request.cwd,
-        stdio: "ignore",
-        windowsHide: true,
-      },
-    );
+    let started: ChildProcess;
+    try {
+      started = (request.launch ?? spawn)(
+        "taskkill",
+        ["/pid", String(pid), "/T", "/F"],
+        {
+          env: request.env,
+          cwd: request.cwd,
+          stdio: "ignore",
+          windowsHide: true,
+        },
+      );
+    } catch (error) {
+      // spawn throws, rather than emitting, for some bad arguments: still an
+      // outcome, never a rejection nobody handles.
+      clearTimeout(timer);
+      done({
+        stopped: false,
+        detail: `could not run taskkill: ${error instanceof Error ? error.message : String(error)}`,
+      });
+      return;
+    }
     killer = started;
     started.on("error", (error) => {
       clearTimeout(timer);
