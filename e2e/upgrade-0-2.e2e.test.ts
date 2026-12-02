@@ -16,12 +16,13 @@ import { after, before, test } from "node:test";
 
 import { templeBarBlock } from "../packages/temple-bar/src/init/agents-template.ts";
 import { AGENTS_BLOCK_0_2_1 } from "../packages/temple-bar/src/init/testing/agents-block-0-2-1.ts";
-import { describe, run } from "./support/run.ts";
+import { describe } from "./support/run.ts";
 import {
   installUpgradePackage,
   packedTarball,
   publishedTarball,
   upgradeEnv,
+  upgradeSetup,
   upgradeProject,
 } from "./support/upgrade.ts";
 
@@ -45,9 +46,7 @@ after(() => {
   if (workDir !== "") rmSync(workDir, { recursive: true, force: true });
 });
 
-async function setup(dir: string) {
-  return run("pnpm", ["exec", "temple-bar", "init"], { cwd: dir, env });
-}
+const setup = (dir: string) => upgradeSetup(dir, env);
 
 void test(
   "packed upgrade: a 0.2.1 block with the project's text above and below is replaced, the text kept, and a rerun changes nothing",

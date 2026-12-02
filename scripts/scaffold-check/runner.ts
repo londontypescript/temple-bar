@@ -1,4 +1,11 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+
+import {
+  seconds,
+  stopTree,
+  type StopOutcome,
+  type TreeStop,
+} from "./stop-tree.ts";
 
 export interface Command {
   readonly command: string;
@@ -46,13 +53,6 @@ export interface Limits {
 }
 
 const LIMITS: Limits = { stop: 15_000, afterStop: 5_000, closeGrace: 5_000 };
-
-interface StopOutcome {
-  readonly stopped: boolean;
-  readonly detail: string;
-}
-
-const seconds = (ms: number) => `${String(Math.round(ms / 100) / 10)} s`;
 
 /** Runs one command with a deadline, keeping the last 64 KiB of both streams
  * in arrival order.
@@ -106,7 +106,7 @@ export function createRunner(
       let leftoverProblem: string | undefined;
       let stopping: Promise<void> | undefined;
       let stopOutcome: StopOutcome | undefined;
-      let killer: ChildProcess | undefined;
+      let treeStop: TreeStop | undefined;
       const problems: string[] = [];
       const timers = new Set<NodeJS.Timeout>();
       const after = (ms: number, action: () => void) => {
@@ -144,10 +144,7 @@ export function createRunner(
         // A process that couldn't be stopped is let go, not waited on: the
         // failure below names it, and the check stops.
         if (!exited) child.unref();
-        if (killer?.exitCode === null) {
-          killer.kill();
-          killer.unref();
-        }
+        treeStop?.abandon();
         if (interrupted) {
           reject(
             new Interrupted(
@@ -173,67 +170,6 @@ export function createRunner(
         }
       };
 
-      const stopTree = (): Promise<StopOutcome> => {
-        const pid = child.pid;
-        if (pid === undefined)
-          return Promise.resolve({ stopped: true, detail: "it never started" });
-        if (!windows) {
-          try {
-            process.kill(-pid, "SIGKILL");
-            return Promise.resolve({
-              stopped: true,
-              detail: "sent SIGKILL to its process group",
-            });
-          } catch (error) {
-            return Promise.resolve(
-              (error as NodeJS.ErrnoException).code === "ESRCH"
-                ? {
-                    stopped: true,
-                    detail: "its process group had already ended",
-                  }
-                : {
-                    stopped: false,
-                    detail: `could not signal its process group: ${String(error)}`,
-                  },
-            );
-          }
-        }
-        return new Promise((done) => {
-          const limit = after(limits.stop, () => {
-            done({
-              stopped: false,
-              detail: `taskkill did not finish within ${seconds(limits.stop)}`,
-            });
-          });
-          const started = launch(
-            "taskkill",
-            ["/pid", String(pid), "/T", "/F"],
-            {
-              env: request.env,
-              cwd: request.cwd,
-              stdio: "ignore",
-              windowsHide: true,
-            },
-          );
-          killer = started;
-          started.on("error", (error) => {
-            cancel(limit);
-            done({
-              stopped: false,
-              detail: `could not run taskkill: ${error.message}`,
-            });
-          });
-          started.on("close", (code) => {
-            cancel(limit);
-            done(
-              code === 0
-                ? { stopped: true, detail: "taskkill stopped its process tree" }
-                : { stopped: false, detail: `taskkill exited ${String(code)}` },
-            );
-          });
-        });
-      };
-
       const requestStop = () => {
         if (settled || stopping !== undefined) return;
         // The pid may already belong to another process: the close grace
@@ -241,7 +177,15 @@ export function createRunner(
         if (exited && windows) return;
         // Each part is bounded: taskkill by its own limit, and what follows a
         // successful stop by the after-stop limit.
-        stopping = stopTree().then((outcome) => {
+        treeStop = stopTree({
+          pid: child.pid,
+          platform,
+          cwd: request.cwd,
+          env: request.env,
+          limit: limits.stop,
+          launch,
+        });
+        stopping = treeStop.outcome.then((outcome) => {
           stopOutcome = outcome;
           if (!outcome.stopped || closed) {
             settle();

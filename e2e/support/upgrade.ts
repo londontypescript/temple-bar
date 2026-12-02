@@ -10,7 +10,62 @@ import path from "node:path";
 import { initTestRepo } from "../../packages/temple-bar/src/testing/git-repo.ts";
 import { PUBLISHED_RELEASES } from "../../packages/temple-bar/src/testing/published-output.ts";
 import { createFakeGh } from "./fake-gh.ts";
-import { describe, run } from "./run.ts";
+import { seconds } from "../../scripts/scaffold-check/stop-tree.ts";
+import { describe, logStep, run, type RunOptions } from "./run.ts";
+
+/** How long the published tarball's download may take. */
+const DOWNLOAD_DEADLINE = 120_000;
+
+/** Runs one named step of an upgrade test. Its start and duration go to the
+ * test's log, so a test that times out still shows the last step begun. */
+export function runStep(
+  name: string,
+  command: string,
+  args: readonly string[],
+  options: Omit<RunOptions, "step">,
+) {
+  return run(command, args, { ...options, step: name });
+}
+
+/** Runs the installed temple-bar's setup in `dir`. */
+export function upgradeSetup(dir: string, env: NodeJS.ProcessEnv) {
+  return runStep(
+    `${path.basename(dir)}: setup`,
+    "pnpm",
+    ["exec", "temple-bar", "init"],
+    { cwd: dir, env },
+  );
+}
+
+/** Runs the project's own gate script in `dir`. */
+export function upgradeGate(dir: string, env: NodeJS.ProcessEnv) {
+  return runStep(`${path.basename(dir)}: gate`, "pnpm", ["run", "gate"], {
+    cwd: dir,
+    env,
+  });
+}
+
+/** An install that prints its progress line by line into the test's log, so
+ * a stalled download names what it stalled on. */
+function install(
+  dir: string,
+  label: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+) {
+  return runStep(
+    `${path.basename(dir)}: pnpm ${label}`,
+    "pnpm",
+    [...args, "--reporter=append-only"],
+    {
+      cwd: dir,
+      env,
+      onOutput: (text) => {
+        process.stderr.write(text);
+      },
+    },
+  );
+}
 
 export function upgradeEnv(workDir: string): NodeJS.ProcessEnv {
   const clean = Object.fromEntries(
@@ -32,13 +87,18 @@ export async function publishedTarball(
     (release) => release.version === version,
   );
   assert.ok(release, "published package has frozen integrity provenance");
-  const response = await fetch(release.tarball);
+  logStep(`start: download ${version}`);
+  const began = Date.now();
+  const response = await fetch(release.tarball, {
+    signal: AbortSignal.timeout(DOWNLOAD_DEADLINE),
+  });
   assert.equal(
     response.ok,
     true,
     `download ${release.tarball}: ${String(response.status)}`,
   );
   const bytes = Buffer.from(await response.arrayBuffer());
+  logStep(`done: download ${version} (${seconds(Date.now() - began)})`);
   const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
   assert.equal(
     integrity,
@@ -55,7 +115,10 @@ export async function packedTarball(
   env: NodeJS.ProcessEnv,
 ): Promise<string> {
   const root = path.resolve(import.meta.dirname, "../..");
-  const packed = await run("pnpm", ["pack:local", workDir], { cwd: root, env });
+  const packed = await runStep("pack:local", "pnpm", ["pack:local", workDir], {
+    cwd: root,
+    env,
+  });
   assert.equal(packed.code, 0, describe(packed));
   const manifest = JSON.parse(
     readFileSync(path.join(workDir, "stage/temple-bar/package.json"), "utf8"),
@@ -90,7 +153,10 @@ export async function upgradeProject(
     ["commit", "-qm", "Initial commit"],
     ["remote", "add", "origin", "git@github.com:acme/widgets.git"],
   ]) {
-    const git = await run("git", args, { cwd: dir, env });
+    const git = await runStep(`${name}: git ${args[0] ?? ""}`, "git", args, {
+      cwd: dir,
+      env,
+    });
     assert.equal(git.code, 0, describe(git));
   }
   return dir;
@@ -101,16 +167,20 @@ export async function installUpgradePackage(
   tarball: string,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
-  const installed = await run("pnpm", ["add", "--save-dev", tarball], {
-    cwd: dir,
+  const installed = await install(
+    dir,
+    `add ${path.basename(tarball)}`,
+    ["add", "--save-dev", tarball],
     env,
-  });
+  );
   assert.equal(installed.code, 0, describe(installed));
   // `pnpm add` changes the dependency but does not run this project's prepare.
   // Fresh clones and worktrees exercise prepare through the normal install.
-  const prepared = await run("pnpm", ["install", "--frozen-lockfile"], {
-    cwd: dir,
+  const prepared = await install(
+    dir,
+    "install --frozen-lockfile",
+    ["install", "--frozen-lockfile"],
     env,
-  });
+  );
   assert.equal(prepared.code, 0, describe(prepared));
 }

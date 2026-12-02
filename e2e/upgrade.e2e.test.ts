@@ -26,6 +26,8 @@ import {
   packedTarball,
   publishedTarball,
   upgradeEnv,
+  upgradeGate,
+  upgradeSetup,
   upgradeProject,
 } from "./support/upgrade.ts";
 
@@ -53,13 +55,9 @@ after(() => {
   if (workDir !== "") rmSync(workDir, { recursive: true, force: true });
 });
 
-async function setup(dir: string) {
-  return run("pnpm", ["exec", "temple-bar", "init"], { cwd: dir, env });
-}
+const setup = (dir: string) => upgradeSetup(dir, env);
 
-async function gate(dir: string) {
-  return run("pnpm", ["run", "gate"], { cwd: dir, env });
-}
+const gate = (dir: string) => upgradeGate(dir, env);
 
 function assertCurrentShims(dir: string): void {
   for (const [name, content] of Object.entries(INSTALLED_SHIMS))

@@ -17,10 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { describe, run, type RunResult } from "./support/run.ts";
+import { describe, type RunResult } from "./support/run.ts";
 import {
   installUpgradePackage,
   packedTarball,
+  runStep,
   upgradeEnv,
   upgradeProject,
 } from "./support/upgrade.ts";
@@ -89,7 +90,12 @@ async function project(name: string, pin: string): Promise<string> {
 }
 
 function templeBar(dir: string, args: readonly string[]): Promise<RunResult> {
-  return run("pnpm", ["exec", "temple-bar", ...args], { cwd: dir, env });
+  return runStep(
+    `${path.basename(dir)}: temple-bar ${args.join(" ")}`,
+    "pnpm",
+    ["exec", "temple-bar", ...args],
+    { cwd: dir, env },
+  );
 }
 
 function assertRefused(result: RunResult, dir: string, label: string): void {
