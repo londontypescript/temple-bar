@@ -4,19 +4,24 @@
 # temple-bar: a project's own jobs use other names.
 name: temple-bar pr-title
 
-# Its own workflow, so a changed title is checked again without rerunning
-# the whole gate. It runs on every edit, even one that left the title alone:
-# a skipped check counts as passed, so skipping would let a description edit
-# clear a failed title.
+# Its own workflow, so a changed title or description is checked again
+# without rerunning the whole gate. It checks the title, and that the
+# description ends with every co-author and reviewer the branch's commits
+# credit. It runs on every edit: the description counts too.
+# pull_request, never pull_request_target: a fork's pull request gets a
+# read-only token and runs nothing with the base repository's trust.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
 
+# Read only: the code, and the pull request's title, description and head.
 permissions:
   contents: read
+  pull-requests: read
 
 # Its own group: a title edit never cancels a gate run. A newer run
-# cancelling an older one is safe, since both check the title as it is now.
+# cancelling an older one is safe, since both read the pull request as it
+# is now.
 concurrency:
   group: temple-bar-pr-title-${{ github.ref }}
   cancel-in-progress: true
@@ -32,6 +37,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          # The pull request's own head, not GitHub's trial merge, with the
+          # whole history of every branch: the branch's commits are read
+          # from here. The check fails if the head has moved on since.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
 
       # No version here: pnpm/action-setup installs the one package.json
       # names, and fails if this named a different one.
@@ -41,13 +51,16 @@ jobs:
       - name: Install Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Reads the title from the event payload, never from the command line,
-      # so a title can't run code.
-      - name: Pull request title
+      # Takes only the pull request's number from the event and reads the
+      # rest from GitHub as it is now. No text from the pull request is put
+      # on a command line, where it could run code.
+      - name: Pull request title and trailers
         run: pnpm exec temple-bar pr-title
+        env:
+          GH_TOKEN: ${{ github.token }}

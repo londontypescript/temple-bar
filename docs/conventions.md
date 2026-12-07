@@ -36,6 +36,16 @@ AGENTS.md; this file is about the code.
 
 ## Tests and delivery
 
+- **Lint warnings fail the check.** The gate requires the appropriate flag
+  when a `lint` script runs ESLint, oxlint or Biome: `--max-warnings 0`,
+  `--deny-warnings` or `--error-on-warnings`. For other linters, the project
+  sets the rule in its own scripts.
+- **Regexes in tests.** The gate checks `.test` and `.spec` files and files
+  under `__tests__/`, `testing/` and `e2e/`. It fails regexes that delete
+  markup tags and `RegExp` arguments it cannot establish are fixed text, a
+  regex or escaped with `RegExp.escape`. Query rendered markup by role and
+  name, parse it for its text, or compare fixed markup with exact output.
+  Keep Vue, Svelte, Astro and MDX components outside those test folders.
 - **The gate runs every test file,** whatever changed: never select tests by
   diff.
 - **Tests that install real frameworks are the release tier**
