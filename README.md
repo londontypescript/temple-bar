@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-Temple Bar is the London TypeScript workflow, enforced on AI coding agents via git hooks, a quality gate and GitHub rules. Agents drift: after a long session or a context reset, the agent that used branches all day commits straight to `main`. Written instructions don't stop that, so Temple Bar refuses the change instead. Every London TypeScript repository runs on it, and any TypeScript project using pnpm in a GitHub organisation can adopt it as it is.
+Temple Bar is the London TypeScript workflow, enforced on AI coding agents via git hooks, a quality gate and GitHub rules. Agents drift: after a long session or a context reset, the agent that used branches all day commits straight to `main`. Written instructions don't stop that, so Temple Bar refuses the change instead. London TypeScript's own projects run on it, and any TypeScript project using pnpm in a GitHub organisation can adopt it as it is.
 
 > A rule that exists only as prose is a rule that will eventually be violated.
 
@@ -24,7 +24,7 @@ Temple Bar is the London TypeScript workflow, enforced on AI coding agents via g
 
 AI coding agents follow written rules most of the time, then drift. After a long session, a context reset or a usage-limit pause, the agent that carefully used branches for six phases commits straight to `main` in the seventh. Nothing noticed, because the rule was only ever words in a file.
 
-Temple Bar turns those words into mechanisms. The model's judgement is never what enforces a rule: a script is, and it gives the same answer every time.
+Temple Bar turns as many of those words as it can into mechanisms. Where a rule is enforced, a script enforces it, not the model's judgement, and it gives the same answer every time.
 
 ### A deterministic workflow around a non-deterministic agent
 
@@ -32,13 +32,13 @@ An agent's output will never be deterministic: ask twice and you get two differe
 
 - **The same path every time.** Plan, approve, branch, commit, gate, pull request, merge. The steps don't depend on which agent is running, how long the session has been, or what it remembers.
 - **The same verdict every time.** The gate runs the full suite on every merge, whatever changed. The same code always gets the same answer, locally and in CI.
-- **The same limits every time.** What an agent may never do (commit to `main`, merge its own work, weaken a check to make it pass) is refused by a mechanism, not left to the agent to remember.
+- **The same limits every time.** Committing straight to `main`, force-pushing it, merging before CI passes, and changing the checks without an admin's merge are all refused by a mechanism, not left to the agent to remember. [What's enforced](docs/enforcement.md) lists every rule and how strongly it's held.
 
 The agent decides _how_ to build something. Temple Bar decides _what counts as done_, and makes that the same on every run.
 
 ### How strongly each rule is held
 
-Where a rule _can't_ be enforced by a script, Temple Bar says so. Every rule is labelled with how strongly it's actually held:
+Where a rule _can't_ be enforced by a script, Temple Bar says so. [docs/enforcement.md](docs/enforcement.md) labels every rule with how strongly it's actually held:
 
 | Strength       | Meaning                                                               |
 | -------------- | --------------------------------------------------------------------- |
@@ -94,7 +94,7 @@ https://github.com/londontypescript/temple-bar#for-ai-agents
 2. Your agent runs Temple Bar's setup. If the folder isn't on GitHub yet, **it asks you** before creating the repository.
 3. Setup writes the rules (`AGENTS.md`), installs the git hooks and asks whether to switch on `main`'s protection on GitHub.
 4. Your agent points the gate's four checks at the project's own tools, then writes a **plan**. Nothing is built until you approve it.
-5. From then on, work happens on branches, every change passes the gate, and you approve every merge to `main`.
+5. From then on, work happens on branches, every change passes the gate, and your agent merges each one once CI passes, asking you first before anything that changes the rules or the checks, or can't be undone.
 
 ### Cloned a repo that already uses Temple Bar?
 
@@ -139,7 +139,7 @@ You've been asked to set up temple-bar. Follow these steps exactly.
 
 ## Built for London TypeScript
 
-Temple Bar is the foundation every repository in the [London TypeScript](https://github.com/londontypescript) organisation is built on: our meetup's websites, tools and experiments are all developed by AI agents working under these rules. It's public, and you're welcome to use it, but it's shaped around how we work rather than configured for everyone's. Its decisions, and the reasons for them, are in [docs/adr/](docs/adr/README.md).
+Temple Bar is the foundation [London TypeScript](https://github.com/londontypescript)'s own projects are built on: our meetup's websites, tools and experiments are developed by AI agents working under these rules. It's public, and you're welcome to use it, but it's shaped around how we work rather than configured for everyone's. Its decisions, and the reasons for them, are in [docs/adr/](docs/adr/README.md).
 
 ## Why "Temple Bar"
 
