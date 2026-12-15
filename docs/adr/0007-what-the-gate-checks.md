@@ -35,8 +35,9 @@ supply a toolchain (decision 5).
 - _Does nothing_ is a short, exact list: an empty command, `true`, `:`,
   `exit` or `exit 0`, a bare `echo ...`, or a chain made only of these. The
   message names the script and what belongs there. Subtler ways to weaken a
-  script are left to the judge (planned), which will guard the scripts
-  against later changes.
+  script are left to the judge, which guards the scripts against later
+  changes from 0.0.7
+  ([ADR 0011](0011-which-checks-judge-a-pull-request.md)).
 - Every required script that exists and does something runs, even when
   another is missing or does nothing, so one gap never hides another
   script's failures. The gate exits 2 when a script is missing or does
@@ -54,8 +55,10 @@ a `cargo init` project. Until then, too, one missing script stopped the
 others from running, so a project's linter could go unrun until it had all
 four scripts; found in the scaffolder trials.
 
-**Decision 10: base-check tools.** gitleaks comes through a verified download
-(a pinned version and SHA-256 per operating system, cached). npm tools
+**Decision 10: base-check tools.** gitleaks will come through a verified
+download (a pinned version and SHA-256 per operating system, cached); not
+built yet, planned for 0.5.0
+([#49](https://github.com/londontypescript/temple-bar/issues/49)). npm tools
 (markdownlint's library, knip) are package dependencies, pinned by the
 lockfile. The library rather than the markdownlint-cli2 command: the gate
 already lists the files, and the command's file matching brought in a
@@ -69,10 +72,8 @@ nor honors generic markdownlint-disable directives. Escaped prose and code
 examples are not interpreted as navigable links. Checks use Git-listed
 targets and do not depend on the network for links.
 
-This revised contract is implemented in source for the forthcoming
-[0.0.10](../plans/0.0.10.md). The published 0.0.9 gate pinned in this
-repository still runs broad Markdown lint and cited-path checks until a
-separately approved release pin update. Fresh framework documents exposed the conflict between preserving
+This revised contract shipped in [0.0.10](../plans/0.0.10.md); until then the
+published 0.0.9 gate ran broad Markdown lint and cited-path checks. Fresh framework documents exposed the conflict between preserving
 upstream instructions and enforcing universal style. Parsing corrections
 preceded the policy change so comments and code examples do not create false
 link failures. A custom rule reads the library's public structural tokens
@@ -105,7 +106,7 @@ hints remain visible; the gate explicitly states when it accepts only
 comment-only file findings. This policy ends the earlier choice to treat an
 untouched SvelteKit library placeholder as dead code that must be deleted.
 Mapping it to an entry would also hide future unused exports. The exception
-is implemented for 0.0.10; the repository's published pin remains unchanged.
+shipped in 0.0.10.
 
 **Decision 15: the target matrix.** Each project declares its delivery paths,
 each with an end-to-end check. The gate runs them all, won't accept the
@@ -113,7 +114,8 @@ unit-test command as a target check, and requires at least one target once
 code exists. Unit tests passing doesn't show the delivered thing works: here,
 only the test that installs the packed package from its tarball proves the
 published package runs from `node_modules`. grand-union v2 is the first user;
-temple-bar doesn't use it on itself. Not built yet (theme B).
+temple-bar doesn't use it on itself. Not built yet, and not in a milestone
+([#56](https://github.com/londontypescript/temple-bar/issues/56)).
 
 **Decision 20: gate behaviour.** `--help` on any command shows help and runs
 nothing, and a passing gate lists the checks that ran, so a pass shows what
@@ -143,9 +145,9 @@ loosened ruleset.
 
 **Which copy of the checks judges a pull request.** The earlier hardening
 plan said `main`'s copy of the checks should judge every change, so a pull
-request can't weaken the checks that judge it. That is still needed, but pull
-request CI runs the pull request's own copy of the workflow, so it needs its
-own design (theme B).
+request can't weaken the checks that judge it. Pull request CI runs the pull
+request's own copy of the workflow, so that needed its own design: the judge,
+in [ADR 0011](0011-which-checks-judge-a-pull-request.md), shipped in 0.0.7.
 
 In a pnpm workspace the gate runs these four scripts in every package as
 well as the root
