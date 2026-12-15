@@ -1,7 +1,7 @@
 # ADR 0009: The README, AGENTS.md and who writes them
 
 Date: 2026-10-01, updated 2026-11-18. Status: accepted (decisions 1, 12, 19,
-36 and 56; the gate's check of 36 is not built yet).
+36 and 56).
 
 ## Context
 
@@ -74,9 +74,9 @@ success, and that repository overviews don't help, so the file holds only
 rules an agent must follow in every session. Reference material and reasons
 move to docs ([docs/agents-rationale.md](../agents-rationale.md)), and the
 enforcement table lives in [docs/enforcement.md](../enforcement.md). When a
-mechanism ships, its rule shrinks to one line. The gate will check both
-limits, on this repo and on every London TypeScript repo's AGENTS.md; not
-built yet (theme B).
+mechanism ships, its rule shrinks to one line. The gate checks both
+limits, on this repo and on every London TypeScript repo's AGENTS.md, from
+0.0.5 ([ADR 0007](0007-what-the-gate-checks.md)).
 
 **Decision 56: temple-bar's block in AGENTS.md is never trimmed to make
 room for a project's own text** (decided 2026-10-05). Setup writes temple-bar's
