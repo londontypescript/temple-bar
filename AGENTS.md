@@ -13,10 +13,9 @@ a rule to fail faster, never replace it.
 - **The repo is public.** Nothing committed or filed here carries anything from
   another project beyond its name and a one-line incident summary.
 - **Incidents are this repo's own issues:** here, the block's "never in this
-  repo" means never in another project's. Propose them generously. The user
-  curates them; never rank or regroup them. When you ask for a merge approval
-  or report a merge, name any incident still to triage (no milestone, no
-  comments).
+  repo" means never in another project's. The user curates them; never rank or
+  regroup them. When you ask for a merge approval or report a merge, name any
+  incident still to triage (no milestone, no comments).
 - **One pull request per phase,** merged in order; a release is a milestone and
   a tag, never one big pull request. The plan's ownership list is the claim on
   files.

@@ -1,6 +1,6 @@
 # ADR 0003: How a change reaches `main`
 
-Date: 2026-10-01, updated 2026-10-24. Status: accepted (decisions 4, 17, 18,
+Date: 2026-10-01, updated 2026-12-19. Status: accepted (decisions 4, 17, 18,
 24, 33, 35 and 54; 35 is built as described in
 [ADR 0012](0012-push-once-with-ready.md)).
 
@@ -37,7 +37,11 @@ maintainer in chat before pushing. Known limit: `git push --no-verify` skips
 the hook. Built as [ADR 0012](0012-push-once-with-ready.md) describes, which
 also says why the yes is a warning rather than a typed confirmation
 ([#65](https://github.com/londontypescript/temple-bar/issues/65),
-[#237](https://github.com/londontypescript/temple-bar/issues/237)).
+[#237](https://github.com/londontypescript/temple-bar/issues/237)). Since
+2026-12-19 the rules also say what comes before that push: targeted tests while
+iterating, any preview or decision settled first, then `ready` once on the
+final clean commit
+([#530](https://github.com/londontypescript/temple-bar/issues/530)).
 
 **Decision 24: commit messages.** Conventional prefixes (`feat`, `fix`,
 `docs`, `chore`, with a scope where it helps), proportional to the change,
@@ -100,7 +104,12 @@ closed two issues on the strength of a plan's phase grouping alone, with no
 reason written, and merged past a warning. Built in 0.0.7
 ([#216](https://github.com/londontypescript/temple-bar/pull/216)). Until
 2026-10-24 this decision's home was the rationale doc; it moved here under
-decision 89 ([ADR 0016](0016-agent-rules-and-the-merge-loop.md)).
+decision 89 ([ADR 0016](0016-agent-rules-and-the-merge-loop.md)). Since
+2026-12-19 one more reason counts, text only: every change is prose for people or agents to
+read, and none changes what a program prints, asks or checks. A milestone's text changes can then share one gate
+and CI run instead of each waiting for its own
+([#574](https://github.com/londontypescript/temple-bar/issues/574)). The reasons
+that don't count are unchanged.
 
 ## What would end it
 

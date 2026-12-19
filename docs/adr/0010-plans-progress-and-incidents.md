@@ -1,6 +1,6 @@
 # ADR 0010: Where plans, progress and incidents live
 
-Date: 2026-10-01, updated 2026-10-24. Status: accepted (decisions 37, 38, 39,
+Date: 2026-10-01, updated 2026-12-19. Status: accepted (decisions 37, 38, 39,
 55 and 57; decision 27 is superseded by 37 and kept here as history).
 
 ## Context
@@ -38,7 +38,11 @@ temple-bar's maintainers; the title works for anyone, and temple-bar's
 side does the labelling.) Never in the
 project's own repo, never with private details. Incidents are built in two
 halves because agents see what went wrong in the moment, while the
-maintainer sees which of those matter across projects.
+maintainer sees which of those matter across projects. Since 2026-12-19 an
+incident is only something temple-bar's rules, checks or tooling caused or
+could have prevented, so a provider's outage isn't one unless they made it
+worse ([#535](https://github.com/londontypescript/temple-bar/issues/535)). The agent
+also searches temple-bar's issues before it asks, as the incident guide says.
 
 **Decision 39: no project board until grand-union starts.** grand-union then
 gets its own project, because it is large and expected to be busy all the

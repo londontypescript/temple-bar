@@ -122,6 +122,15 @@ category.
   file, \`docs/plans/<version>.md\`, approved through a pull request.
 - You group the milestone's issues into phases by the files each touches,
   and give each phase that closes several issues its \`One concern:\` reason.
+- Group the milestone's text changes into as few phases as their order and
+  the size limits allow: one for plain documentation and, if this project
+  writes text into other projects, one for that text. Text is prose for
+  people or agents to read, never what a program prints, asks or checks.
+- Each planned milestone gets one tracking issue, "Release X.Y.0", opened
+  with its plan's pull request and carrying the milestone. It links the
+  plan, lists the phases with their issues, ratings and state, and holds
+  the status to resume from; progress still goes on the work issues. It
+  closes when the release ships.
 - Progress goes on the issues, never in the plan.
 
 ## Open questions
@@ -286,6 +295,10 @@ delegating. temple-bar's setup wrote this file.
 - **Delegate to keep the reviewer's context clean,** not only to go faster.
   Justify parallel work, and never split it across overlapping files.
 - **Don't edit a file you delegated** until its subagent reports back.
+- **Every brief says when to run what:** while iterating, the tests and
+  checks the change needs; before the full gate, any preview or decision
+  the user has to give; then whoever pushes runs \`pnpm ready\` once, on the
+  final clean commit.
 - **Shared files** (root \`package.json\`, the lockfile, tsconfig, lint
   config) are the orchestrator's. Subagents commit only; every merge and
   push is the orchestrator's.
@@ -306,10 +319,14 @@ delegating. temple-bar's setup wrote this file.
 /** Searching for a known gap before proposing an incident, and filing one. */
 export const INCIDENTS = `# Incidents
 
-An incident records something that went wrong while working under
-temple-bar's rules: rework, confusion, a rule that made things harder, or a
-rule broken. The user saying twice that something is still broken is one
-too. Agents see these in the moment; temple-bar's maintainers see which of
+An incident records something that went wrong and that temple-bar's rules,
+checks or tooling caused or could have prevented: rework, confusion, a rule
+that made things harder, or a rule broken. The user saying twice that
+something is still broken is a prompt to reassess, not an incident by
+itself. An outage or capacity shortage at GitHub, npm or another provider is
+not an incident unless temple-bar's rules, checks or tooling made it worse.
+
+Agents see incidents in the moment; temple-bar's maintainers see which of
 them matter across projects. temple-bar's setup wrote this file.
 
 1. **Search first.** Before asking the user anything, search

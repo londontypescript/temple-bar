@@ -90,6 +90,9 @@ wrote this file; add your own project's reasons as you add rules.
     broken or inconsistent;
   - same lines: separate pull requests would conflict;
   - one is a duplicate or subset of the other;
+  - text only: every change is prose for people or agents to read, and none
+    changes what a program prints, asks or checks. It's a reason to close
+    several issues together, never to go over the size limits;
   - a plan grouping counts only when the line states one of these reasons.
 
   What doesn't count: both small, same area, already in the file, quicker.

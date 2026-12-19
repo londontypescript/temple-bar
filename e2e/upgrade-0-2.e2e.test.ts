@@ -1,6 +1,7 @@
-// A real upgrade from the published 0.2.1 to the packed package: the AGENTS.md
-// block 0.2.0 and 0.2.1 wrote is recognised and replaced, and the project's
-// own text around it survives byte for byte.
+// Real upgrades from the published 0.2.1 and 0.3.0 to the packed package: the
+// AGENTS.md block each wrote is recognised and replaced, and the project's own
+// text around it survives byte for byte. One file, so both share one packing
+// of this checkout.
 
 import assert from "node:assert/strict";
 import {
@@ -16,6 +17,7 @@ import { after, before, test } from "node:test";
 
 import { templeBarBlock } from "../packages/temple-bar/src/init/agents-template.ts";
 import { AGENTS_BLOCK_0_2_1 } from "../packages/temple-bar/src/init/testing/agents-block-0-2-1.ts";
+import { AGENTS_BLOCK_0_3_0 } from "../packages/temple-bar/src/init/testing/agents-block-0-3-0.ts";
 import { describe } from "./support/run.ts";
 import {
   installUpgradePackage,
@@ -29,7 +31,6 @@ import {
 let workDir = "";
 let env: NodeJS.ProcessEnv;
 let packed = "";
-let published = "";
 
 before(async () => {
   // Git expands Windows short temp paths before the post-checkout install.
@@ -39,7 +40,6 @@ before(async () => {
   );
   env = upgradeEnv(workDir);
   packed = await packedTarball(workDir);
-  published = await publishedTarball(workDir, "0.2.1");
 });
 
 after(() => {
@@ -55,37 +55,43 @@ after(() => {
 
 const setup = (dir: string) => upgradeSetup(dir, env);
 
-void test(
-  "packed upgrade: a 0.2.1 block with the project's text above and below is replaced, the text kept, and a rerun changes nothing",
-  { timeout: 300_000 },
-  async () => {
-    const dir = await upgradeProject(workDir, "from-0-2-1", env);
-    await installUpgradePackage(dir, published, env);
-    const original = await setup(dir);
-    assert.equal(original.code, 0, describe(original));
-    const agentsPath = path.join(dir, "AGENTS.md");
-    assert.ok(
-      readFileSync(agentsPath, "utf8").endsWith(AGENTS_BLOCK_0_2_1),
-      "the published 0.2.1 writes the block the fixture holds",
-    );
-    const above = "# Agent directives\n\nOur own rule, first.\n\n";
-    const below = "\n## Our own section\n\nKept, with a trailing space. \n";
-    writeFileSync(agentsPath, `${above}${AGENTS_BLOCK_0_2_1}${below}`);
+for (const [release, block] of [
+  ["0.2.1", AGENTS_BLOCK_0_2_1],
+  ["0.3.0", AGENTS_BLOCK_0_3_0],
+] as const) {
+  void test(
+    `packed upgrade: a ${release} block with the project's text above and below is replaced, the text kept, and a rerun changes nothing`,
+    { timeout: 300_000 },
+    async () => {
+      const dir = await upgradeProject(workDir, `from-${release}`, env);
+      const published = await publishedTarball(workDir, release);
+      await installUpgradePackage(dir, published, env);
+      const original = await setup(dir);
+      assert.equal(original.code, 0, describe(original));
+      const agentsPath = path.join(dir, "AGENTS.md");
+      assert.ok(
+        readFileSync(agentsPath, "utf8").endsWith(block),
+        `the published ${release} writes the block the fixture holds`,
+      );
+      const above = "# Agent directives\n\nOur own rule, first.\n\n";
+      const below = "\n## Our own section\n\nKept, with a trailing space. \n";
+      writeFileSync(agentsPath, `${above}${block}${below}`);
 
-    await installUpgradePackage(dir, packed, env);
-    const upgraded = await setup(dir);
-    assert.equal(upgraded.code, 0, describe(upgraded));
-    const content = readFileSync(agentsPath, "utf8");
-    assert.notEqual(templeBarBlock(), AGENTS_BLOCK_0_2_1);
-    assert.equal(
-      content,
-      `${above}${templeBarBlock()}${below}`,
-      "the block is replaced and the project's text kept byte for byte",
-    );
+      await installUpgradePackage(dir, packed, env);
+      const upgraded = await setup(dir);
+      assert.equal(upgraded.code, 0, describe(upgraded));
+      const content = readFileSync(agentsPath, "utf8");
+      assert.notEqual(templeBarBlock(), block);
+      assert.equal(
+        content,
+        `${above}${templeBarBlock()}${below}`,
+        "the block is replaced and the project's text kept byte for byte",
+      );
 
-    const again = await setup(dir);
-    assert.equal(again.code, 0, describe(again));
-    assert.doesNotMatch(again.stdout, /Wrote |Updated |written:/);
-    assert.equal(readFileSync(agentsPath, "utf8"), content);
-  },
-);
+      const again = await setup(dir);
+      assert.equal(again.code, 0, describe(again));
+      assert.doesNotMatch(again.stdout, /Wrote |Updated |written:/);
+      assert.equal(readFileSync(agentsPath, "utf8"), content);
+    },
+  );
+}
