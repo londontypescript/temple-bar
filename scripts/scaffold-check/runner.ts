@@ -4,7 +4,7 @@ import {
   seconds,
   stopTree,
   type StopOutcome,
-  type TreeStop,
+  type Taskkill,
 } from "./stop-tree.ts";
 
 export interface Command {
@@ -67,6 +67,7 @@ export function createRunner(
   platform: NodeJS.Platform,
   launch: typeof spawn = spawn,
   limits: Limits = LIMITS,
+  taskkill?: Taskkill,
 ): Runner {
   return (request) =>
     new Promise((resolve, reject) => {
@@ -104,9 +105,7 @@ export function createRunner(
       // Set when a command exits but something it started keeps its output
       // open: the result is untrustworthy even once that process is stopped.
       let leftoverProblem: string | undefined;
-      let stopping: Promise<void> | undefined;
       let stopOutcome: StopOutcome | undefined;
-      let treeStop: TreeStop | undefined;
       const problems: string[] = [];
       const timers = new Set<NodeJS.Timeout>();
       const after = (ms: number, action: () => void) => {
@@ -144,7 +143,6 @@ export function createRunner(
         // A process that couldn't be stopped is let go, not waited on: the
         // failure below names it, and the check stops.
         if (!exited) child.unref();
-        treeStop?.abandon();
         if (interrupted) {
           reject(
             new Interrupted(
@@ -171,33 +169,30 @@ export function createRunner(
       };
 
       const requestStop = () => {
-        if (settled || stopping !== undefined) return;
+        if (settled || stopOutcome !== undefined) return;
         // The pid may already belong to another process: the close grace
         // decides what an exited command's held output means.
         if (exited && windows) return;
         // Each part is bounded: taskkill by its own limit, and what follows a
         // successful stop by the after-stop limit.
-        treeStop = stopTree({
-          pid: child.pid,
+        stopOutcome = stopTree({
+          child,
           platform,
           cwd: request.cwd,
           env: request.env,
           limit: limits.stop,
-          launch,
+          taskkill,
         });
-        stopping = treeStop.outcome.then((outcome) => {
-          stopOutcome = outcome;
-          if (!outcome.stopped || closed) {
-            settle();
-            return;
-          }
-          after(limits.afterStop, () => {
-            settle(
-              exited
-                ? `its output was still open ${seconds(limits.afterStop)} after the stop`
-                : `it was still running ${seconds(limits.afterStop)} after the stop`,
-            );
-          });
+        if (!stopOutcome.stopped) {
+          settle();
+          return;
+        }
+        after(limits.afterStop, () => {
+          settle(
+            exited
+              ? `its output was still open ${seconds(limits.afterStop)} after the stop`
+              : `it was still running ${seconds(limits.afterStop)} after the stop`,
+          );
         });
       };
 
@@ -234,7 +229,7 @@ export function createRunner(
         if (settled) return;
         cancel(deadline);
         after(limits.closeGrace, () => {
-          if (closed || settled || stopping !== undefined) return;
+          if (closed || settled || stopOutcome !== undefined) return;
           if (windows)
             settle(
               `its output was still open ${seconds(limits.closeGrace)} after it exited, so a process it started may still be running`,
@@ -251,8 +246,6 @@ export function createRunner(
           exited = true;
           exitCode = code;
         }
-        // A stop under way settles once its outcome is known.
-        if (stopping !== undefined && stopOutcome === undefined) return;
         settle();
       });
       if (request.signal?.aborted) abort();

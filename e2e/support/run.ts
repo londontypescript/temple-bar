@@ -8,17 +8,41 @@
 // is quoted rather than validated. The command is quoted too: Node itself
 // is often under `C:\Program Files`, and cmd would split the path there.
 //
-// Every command has a deadline below the test's own timeout. A test that
-// times out reports only that it did, so a command that hangs is stopped
-// first, with its whole process tree, and the test fails naming it.
+// Every command has a deadline, at which it is stopped with everything it
+// started. A command that hangs is then reported in one of two ways:
+//
+// - By the command's own deadline, when it started early enough: before the
+//   test's timeout, less the deadline, less 20 s for the stop. The test fails
+//   with StepTimedOut: the step, command, folder, elapsed time, what was
+//   stopped and the end of each stream. The log has `[e2e] start:`, then
+//   `[e2e] timed out:` with the same message.
+// - By the test's own timeout, when the step started later or the hang is in
+//   the test's own code. The test says only `test timed out after 300000ms`
+//   and counts as cancelled: no step, no output. The log's last
+//   `[e2e] start:` has no `[e2e] done:` after it, which names the step. The
+//   command runs on to its own deadline, and only then is it stopped and
+//   logged; errors after that come from the test's clean-up, and are noise.
+//
+// What this can't promise:
+//
+// - Deadlines are per command: none knows what is left of its test's time.
+// - POSIX: a descendant that starts its own group or session escapes the
+//   stop, including a command started by a run() inside the command. And a
+//   group with members left when the command exited, which empties during the
+//   close grace, could in theory have its number reused within those seconds.
+// - Windows: taskkill can't reach a descendant whose parent has exited, and
+//   it can be refused. Once the command itself has exited nothing is stopped,
+//   since its pid may be another process's.
+// - Windows: nothing is cleaned up when the test process itself is killed. On
+//   any system, SIGKILL on the test process skips the clean-up.
 
 import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   seconds,
   stopTree,
   type StopOutcome,
-  type TreeStop,
 } from "../../scripts/scaffold-check/stop-tree.ts";
 
 export interface RunResult {
@@ -33,22 +57,25 @@ export interface RunOptions {
   /** Called with each piece of output as it arrives, so a command that
    * hangs still leaves what it printed. */
   readonly onOutput?: (text: string) => void;
-  /** Names the command in the test's log, where its start and its duration
-   * are printed, and in the failure if it passes its deadline. */
+  /** Names the command in the test's log and in its failures; the command
+   * line does otherwise. */
   readonly step?: string;
   /** Milliseconds before the command is stopped. */
   readonly deadline?: number;
+  /** Milliseconds the output may stay open once the command has exited. */
+  readonly closeGrace?: number;
 }
 
 /** Below the 300 s most e2e tests allow, so the command's own failure is
  * reported before the test's timeout cancels the test without a word. */
 const DEFAULT_DEADLINE = 240_000;
+const DEFAULT_CLOSE_GRACE = 15_000;
 
 /** How long taskkill may take, then how long the output may stay open once
  * a stop has succeeded. */
 const STOP_LIMIT = 15_000;
 const AFTER_STOP = 5_000;
-/** The most of each stream a timeout's failure quotes. */
+/** The most of each stream a failure quotes, in characters. */
 const QUOTED = 32 * 1024;
 
 /** A command stopped at its deadline. Thrown rather than returned as a
@@ -57,46 +84,75 @@ export class StepTimedOut extends Error {
   override name = "StepTimedOut";
 }
 
+/** A command that exited, leaving a process that kept its output open. Thrown
+ * for the same reason: the result can't be trusted, whatever the exit code. */
+export class OutputHeld extends Error {
+  override name = "OutputHeld";
+}
+
 function quoteForWindowsShell(arg: string): string {
   return /[\s"&|<>^]/.test(arg) ? `"${arg.replaceAll('"', '""')}"` : arg;
 }
 
-/** Writes a line to the test's log. The test runner forwards a test file's
- * stderr into its report as the file runs, so the line is there even when a
- * timeout cuts the test short. */
+/** Writes a line to the test's log. The test runner keeps a test file's
+ * stderr even when a timeout cuts the test short, but holds its lines back
+ * until every earlier file has finished, so they can appear long after they
+ * were written. */
 export function logStep(text: string): void {
   process.stderr.write(`[e2e] ${text}\n`);
 }
 
 /** The process groups of POSIX commands still running. Each command leads
  * its own group, so ending the test process doesn't end it: these are killed
- * when the test process exits or is interrupted. A group a command starts
- * itself (pnpm pack:local's own runner does) escapes this, an accepted
- * limitation. */
+ * when the test process exits or is interrupted. Listened for only while
+ * there is one, since a program that packs (the scaffold check does) has
+ * signal handling of its own. */
 const liveGroups = new Set<number>();
+const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+function watchGroup(group: number): void {
+  if (liveGroups.size === 0) {
+    process.on("exit", killLiveGroups);
+    for (const signal of ENDING_SIGNALS)
+      process.prependOnceListener(signal, endOnSignal);
+  }
+  liveGroups.add(group);
+}
+
+function forgetGroup(group: number): void {
+  if (!liveGroups.delete(group) || liveGroups.size > 0) return;
+  process.off("exit", killLiveGroups);
+  for (const signal of ENDING_SIGNALS) process.off(signal, endOnSignal);
+}
 
 function killLiveGroups(): void {
-  for (const pid of liveGroups) {
+  for (const group of [...liveGroups]) {
     try {
-      process.kill(-pid, "SIGKILL");
+      process.kill(-group, "SIGKILL");
     } catch {
       // Already gone.
     }
+    forgetGroup(group);
   }
-  liveGroups.clear();
 }
 
-let cleanupInstalled = false;
+/** Listening for a signal cancels its usual effect, so with no one else
+ * listening it is sent again. Run first, before a one-shot listener of the
+ * program's own has removed itself and can't be counted. */
+function endOnSignal(signal: NodeJS.Signals): void {
+  killLiveGroups();
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+}
 
-function installCleanup(): void {
-  if (cleanupInstalled) return;
-  cleanupInstalled = true;
-  process.on("exit", killLiveGroups);
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.once(signal, () => {
-      killLiveGroups();
-      process.kill(process.pid, signal);
-    });
+/** Whether the group still has members, asked as its leader exits. Any error
+ * means no: macOS answers EPERM, not ESRCH, when they have only just ended. */
+function hasMembers(group: number): boolean {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function run(
@@ -104,116 +160,110 @@ export function run(
   args: readonly string[],
   options: RunOptions,
 ): Promise<RunResult> {
-  const useShell = process.platform === "win32";
+  const windows = process.platform === "win32";
   const deadline = options.deadline ?? DEFAULT_DEADLINE;
+  const closeGrace = options.closeGrace ?? DEFAULT_CLOSE_GRACE;
   const commandLine = [command, ...args].join(" ");
-  const began = Date.now();
   const name = options.step ?? commandLine;
-  // Every command logs its start, so a test cut short by its own timeout
-  // shows the last command begun, even one whose deadline lies beyond it.
+  const began = Date.now();
+  const elapsed = () => seconds(Date.now() - began);
   logStep(`start: ${name}`);
   return new Promise((resolve, reject) => {
     const child = spawn(
-      useShell ? quoteForWindowsShell(command) : command,
-      useShell ? args.map(quoteForWindowsShell) : [...args],
+      windows ? quoteForWindowsShell(command) : command,
+      windows ? args.map(quoteForWindowsShell) : [...args],
       {
         cwd: options.cwd,
         env: options.env,
-        shell: useShell,
+        shell: windows,
         // On POSIX the command leads its own process group, so a stop
         // reaches everything it started.
-        detached: !useShell,
+        detached: !windows,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    const group = useShell ? undefined : child.pid;
-    if (group !== undefined) {
-      installCleanup();
-      liveGroups.add(group);
-    }
+    const group = windows ? undefined : child.pid;
+    if (group !== undefined) watchGroup(group);
     let stdout = "";
     let stderr = "";
-    let settled = false;
     let exited = false;
     let closed = false;
-    let treeStop: TreeStop | undefined;
-    let stopOutcome: StopOutcome | undefined;
-    let afterStop: NodeJS.Timeout | undefined;
+    let settled = false;
+    /** What the stop did, once the deadline has passed. */
+    let stop: StopOutcome | undefined;
+    /** The close grace or the wait after a stop: never both, because an exit
+     * cancels the deadline and a stop starts no grace. */
+    let wait: NodeJS.Timeout | undefined;
 
-    const finished = (code: number) => {
-      if (options.step !== undefined)
-        logStep(
-          `done: ${options.step} (exit ${String(code)}, ${seconds(Date.now() - began)})`,
-        );
-    };
-    // Every way out releases every timer and stream, so nothing keeps Node
-    // alive afterwards; a process that couldn't be stopped is let go.
-    const release = () => {
+    const stopCommand = () =>
+      stopTree({
+        child,
+        platform: process.platform,
+        cwd: options.cwd,
+        env: options.env,
+        limit: STOP_LIMIT,
+      });
+
+    // The one way out: every path settles here once, releasing every timer
+    // and stream so nothing keeps Node alive afterwards. A process that
+    // couldn't be stopped is let go.
+    const settle = () => {
       settled = true;
       clearTimeout(timer);
-      clearTimeout(afterStop);
-      treeStop?.abandon();
+      clearTimeout(wait);
       if (!closed) {
         child.stdout.destroy();
         child.stderr.destroy();
       }
       if (!exited) child.unref();
     };
-    const timedOut = (problem?: string) => {
-      if (settled) return;
-      release();
-      const elapsed = seconds(Date.now() - began);
-      const stop = [stopOutcome?.detail, problem]
-        .filter((part) => part !== undefined)
-        .join("; ");
-      logStep(`timed out: ${name} (${elapsed})`);
-      reject(
-        new StepTimedOut(
-          [
-            `${name}: did not finish within ${seconds(deadline)}; ${stop}.`,
-            `command: ${commandLine}`,
-            `cwd: ${options.cwd}`,
-            `elapsed: ${elapsed}`,
-            "--- stdout so far",
-            stdout.slice(-QUOTED),
-            "--- stderr so far",
-            stderr.slice(-QUOTED),
-          ].join("\n"),
-        ),
+    const finish = (code: number) => {
+      settle();
+      logStep(`done: ${name} (exit ${String(code)}, ${elapsed()})`);
+      resolve({ code, stdout, stderr });
+    };
+    // The whole message goes to the log too: once the test's own timeout has
+    // fired, nobody is waiting for the rejection.
+    const fail = (
+      Failure: typeof StepTimedOut | typeof OutputHeld,
+      what: string,
+    ) => {
+      settle();
+      const message = [
+        `${name}: ${what}.`,
+        `command: ${commandLine}`,
+        `cwd: ${options.cwd}`,
+        `elapsed: ${elapsed()}`,
+        "--- stdout so far",
+        stdout.slice(-QUOTED),
+        "--- stderr so far",
+        stderr.slice(-QUOTED),
+      ].join("\n");
+      logStep(
+        `${Failure === StepTimedOut ? "timed out" : "output held"}: ${message}`,
+      );
+      reject(new Failure(message));
+    };
+    const timedOut = (...details: string[]) => {
+      fail(
+        StepTimedOut,
+        [`did not finish within ${seconds(deadline)}`, ...details].join("; "),
       );
     };
 
     const timer = setTimeout(() => {
-      // A Windows pid may belong to another process once its own has gone,
-      // so a command that exited is never stopped by pid.
-      if (exited && useShell) {
-        timedOut(
-          "it exited, but a process it started still holds its output open; nothing was stopped, since its pid may have been reused",
-        );
+      const { stopped, detail } = (stop = stopCommand());
+      if (!stopped) {
+        timedOut(detail);
         return;
       }
-      treeStop = stopTree({
-        pid: child.pid,
-        platform: process.platform,
-        cwd: options.cwd,
-        env: options.env,
-        limit: STOP_LIMIT,
-      });
-      void treeStop.outcome.then((outcome) => {
-        stopOutcome = outcome;
-        if (!outcome.stopped || closed) {
-          timedOut();
-          return;
-        }
-        afterStop = setTimeout(() => {
-          timedOut(
-            exited
-              ? `its output was still open ${seconds(AFTER_STOP)} after the stop`
-              : `it was still running ${seconds(AFTER_STOP)} after the stop`,
-          );
-        }, AFTER_STOP);
-      });
+      wait = setTimeout(() => {
+        const problem = exited
+          ? "its output was still open"
+          : "it was still running";
+        timedOut(detail, `${problem} ${seconds(AFTER_STOP)} after the stop`);
+      }, AFTER_STOP);
     }, deadline);
 
     // Decoded per stream, so a character split across two chunks survives.
@@ -227,33 +277,46 @@ export function run(
       stderr += text;
       options.onOutput?.(text);
     });
-    child.on("exit", () => {
+    child.on("exit", (code, signal) => {
       exited = true;
+      if (settled) {
+        if (group !== undefined) forgetGroup(group);
+        return;
+      }
+      if (stop !== undefined) return;
+      clearTimeout(timer);
+      const after = elapsed();
+      // Asked now, while the number is still this group's. Without members
+      // it can be given to another group at any time, so it is never used
+      // again.
+      const members = group !== undefined && hasMembers(group);
+      if (group !== undefined && !members) forgetGroup(group);
+      wait = setTimeout(() => {
+        const done = members
+          ? stopCommand().detail
+          : `nothing was stopped, since ${windows ? "its pid" : "its process group's number"} may be another's by now`;
+        fail(
+          OutputHeld,
+          `exited ${String(code ?? signal)} after ${after}, but a process it started still held its output ${seconds(closeGrace)} later; ${done}`,
+        );
+      }, closeGrace);
     });
     child.on("error", (error) => {
       if (settled) return;
       options.onOutput?.(`${error.message}\n`);
       // Without a pid it never started, and there is nothing to stop.
       if (child.pid !== undefined) return;
+      stderr += `${error.message}\n`;
       exited = true;
       closed = true;
-      release();
-      finished(127);
-      resolve({ code: 127, stdout, stderr: `${stderr}${error.message}\n` });
+      finish(127);
     });
     child.on("close", (code) => {
-      if (group !== undefined) liveGroups.delete(group);
       closed = true;
-      exited = true;
+      if (group !== undefined) forgetGroup(group);
       if (settled) return;
-      if (treeStop !== undefined) {
-        // A stop under way settles once its outcome is known.
-        if (stopOutcome !== undefined) timedOut();
-        return;
-      }
-      release();
-      finished(code ?? 1);
-      resolve({ code: code ?? 1, stdout, stderr });
+      if (stop === undefined) finish(code ?? 1);
+      else timedOut(stop.detail);
     });
   });
 }
@@ -261,4 +324,23 @@ export function run(
 /** Describes a result for an assertion message. */
 export function describe(result: RunResult): string {
   return `exit ${String(result.code)}\n--- stdout\n${result.stdout}\n--- stderr\n${result.stderr}`;
+}
+
+/** Whether a process exists. Only ESRCH says it doesn't: any other error is
+ * thrown, never read as gone. */
+export function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+/** Whether a process ends soon: a stopped one can take a moment to leave the
+ * process table. */
+export async function ends(pid: number): Promise<boolean> {
+  for (let i = 0; i < 100 && running(pid); i++) await delay(100);
+  return !running(pid);
 }
