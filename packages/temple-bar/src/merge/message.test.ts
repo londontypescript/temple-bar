@@ -377,3 +377,20 @@ void test("a comment after an escaped backtick is left out", () => {
     "- Accept a literal \\` in names",
   );
 });
+
+void test("a list item right under a heading or a rule can hold an example", () => {
+  for (const line of ["***", "* * *", "---", "## Example"]) {
+    assert.equal(
+      bodyOf(
+        "Context",
+        line,
+        "2. ~~~md",
+        "   - example",
+        "   ~~~",
+        "- Ship it",
+      ),
+      "- Ship it",
+      line,
+    );
+  }
+});

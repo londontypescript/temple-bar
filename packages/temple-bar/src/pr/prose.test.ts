@@ -254,6 +254,10 @@ void test("only a bullet or a 1 with content starts a list item right under a pa
   for (const line of ["1. x", "1) x", "- x"]) {
     assert.equal(under(line, "para"), true, line);
   }
+  assert.deepEqual(shown("para", "01. ~~~", "    hidden", "text"), [
+    "para",
+    "text",
+  ]);
   // A list that is already open goes on with any number.
   assert.deepEqual(
     shown("1. one", "2. ```", "   hidden", "3. three", "on", "4. ~~~", "   no"),
@@ -274,4 +278,54 @@ void test("an escaped backtick or comment marker is literal text", () => {
     assert.deepEqual(proseLines(line), [masked], line);
     assert.deepEqual(visibleLines(line), [visible], line);
   }
+});
+
+void test("a heading or a rule ends the paragraph, so code or any list may start below it", () => {
+  for (const [above, line] of [
+    ["", "## Example"],
+    ["", "#"],
+    ["para", "   ###### Example"],
+    ["", "***"],
+    ["para", "* * *"],
+    ["para", "_ _ _"],
+    ["para", "---"],
+    ["para", "-"],
+    ["para", "==="],
+    ["> quote", "---"],
+  ] as const) {
+    const below = (...lines: string[]) =>
+      proseLines([above, line, ...lines].join("\n")).slice(2);
+    assert.deepEqual(below("    hidden", "text"), ["", "text"], line);
+    assert.deepEqual(
+      below("2. ~~~md", "   hidden", "text"),
+      ["", "", "text"],
+      line,
+    );
+  }
+});
+
+void test("a line that only looks like a heading or a rule carries the paragraph on", () => {
+  for (const [above, line] of [
+    ["", "#Example"],
+    ["", "####### Example"],
+    ["para", "    ## Example"],
+    ["", "**"],
+    ["", "*-*"],
+    ["", "==="],
+    // The line under a heading's text has to be in the same quote.
+    ["> quote", "==="],
+    ["para", "> ==="],
+  ] as const) {
+    const text = [above, line, "    text"];
+    assert.deepEqual(proseLines(text.join("\n")), text, line);
+  }
+});
+
+void test("a rule of spaced bullets is not a list, and a list item can hold one", () => {
+  // In a list item the fence would end with it, and the text would show.
+  assert.deepEqual(shown("* * *", "  ```", "  hidden", "hidden"), ["* * *"]);
+  assert.deepEqual(shown("- * * *", "  ```", "  hidden", "text"), [
+    "- * * *",
+    "text",
+  ]);
 });

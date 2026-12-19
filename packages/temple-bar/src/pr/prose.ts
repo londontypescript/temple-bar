@@ -7,10 +7,9 @@
 // back: the checks read it with code spans masked (`proseLines`), and the
 // squash message copies it as written (`visibleLines`).
 //
-// The rules for quotes, list items, fences and indented code are
+// The rules for quotes, list items, headings, fences and indented code are
 // CommonMark's. These parts of it are left out, because a description rarely
 // needs them:
-//   - a heading or a rule (`---`) is read as a paragraph;
 //   - a code span is only found within one line;
 //   - a fence counts inside an HTML block such as `<details>`, even without
 //     the blank line GitHub wants before it;
@@ -32,9 +31,15 @@ const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?= |$)/;
 /** A list item right under paragraph text, with no blank line between, has to
  * be a bullet or start at 1, and have content: otherwise a wrapped sentence
  * whose next line starts "2." or "-" would turn into a list. */
-const LIST_MARKER_UNDER_PARAGRAPH = /^ {0,3}(?:[-*+]|1[.)])(?= +[^ ])/;
+const LIST_MARKER_UNDER_PARAGRAPH = /^ {0,3}(?:[-*+]|0{0,8}1[.)])(?= +[^ ])/;
 /** The marker of a list item at the margin. */
 const TOP_LEVEL_MARKER = /^(?:[-*+]|\d{1,9}[.)]) /;
+const HEADING = /^ {0,3}#{1,6}(?: |$)/;
+/** A rule across the page: three or more of one character, spaces allowed.
+ * `* * *` is one, not a list. */
+const RULE = /^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/;
+/** Under paragraph text, this makes that text a heading. */
+const UNDERLINE = /^ {0,3}(?:=+|-+) *$/;
 const COMMENT_BLOCK = /^ {0,3}<!--/;
 
 interface Fence {
@@ -92,7 +97,7 @@ function startContainers(
       underParagraph && started.length === 0
         ? LIST_MARKER_UNDER_PARAGRAPH
         : LIST_MARKER;
-    const marker = pattern.exec(rest)?.[0];
+    const marker = RULE.test(rest) ? undefined : pattern.exec(rest)?.[0];
     if (marker === undefined) {
       return { started, rest };
     }
@@ -267,13 +272,12 @@ function scan(text: string): ScannedLine[] {
       fence = undefined;
     }
 
-    const { started, rest } = startContainers(
-      inside,
-      inParagraph && depth === containers.length,
-    );
+    const underParagraph = inParagraph && depth === containers.length;
+    const { started, rest } = startContainers(inside, underParagraph);
     const blank = rest.trim() === "";
     const opener = FENCE_OPEN.exec(rest)?.[1];
-    const commentBlock = COMMENT_BLOCK.test(rest);
+    const ownBlock =
+      HEADING.test(rest) || RULE.test(rest) || COMMENT_BLOCK.test(rest);
     // Paragraph text may carry on without its quote's `>` or its item's
     // indentation, so such a line leaves both open, and however far it is
     // indented it isn't code.
@@ -282,21 +286,20 @@ function scan(text: string): ScannedLine[] {
       !blank &&
       started.length === 0 &&
       opener === undefined &&
-      !commentBlock;
+      !ownBlock;
     if (!carriesOn) {
       containers = [...containers.slice(0, depth), ...started];
     }
 
+    inParagraph = false;
     if (opener !== undefined) {
       fence = { marker: opener.charAt(0), length: opener.length };
-      inParagraph = false;
       inIndentedCode = false;
       out.push(opensCode(line));
       continue;
     }
     if (!carriesOn && !blank && INDENTED_CODE.test(rest)) {
       const sameBlock = inIndentedCode && started.length === 0;
-      inParagraph = false;
       inIndentedCode = true;
       out.push(sameBlock ? HIDDEN : opensCode(line));
       continue;
@@ -305,7 +308,10 @@ function scan(text: string): ScannedLine[] {
 
     const { masked, visible, openComment } = inline(line);
     inComment = openComment;
-    inParagraph = !blank && !commentBlock;
+    const underline = carriesOn && underParagraph && UNDERLINE.test(rest);
+    if (!blank && !ownBlock && !underline) {
+      inParagraph = true;
+    }
     out.push({ masked, visible, continues: false });
   }
   return out;
