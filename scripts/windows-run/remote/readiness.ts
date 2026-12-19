@@ -5,10 +5,18 @@
 // runner stops a command with `taskkill /T`, which hangs a test when the
 // account may not use it. A standard account over SSH has none of them until
 // the machine is set up, so a run on an unready machine is refused instead.
+//
+// Run directly (`node <this file>`), it checks only `sh`, and exits non-zero
+// when it isn't ready. CI's Windows jobs run it that way before installing
+// anything, so what `windows-run` asks of `sh` is proven on CI's runners too.
+// The other checks are for a standard account over SSH, so only `windows-run`
+// makes them.
 
 import path from "node:path";
+import process from "node:process";
 
-import { findGitSh } from "./git-sh.ts";
+import { findGitSh, type GitSh, type GitShDeps } from "./git-sh.ts";
+import { createRealSys } from "./real.ts";
 import type { ProcInfo, Sys } from "./sys.ts";
 
 /** How deep the trial tree goes: a child's child is the case `taskkill /T`
@@ -17,17 +25,26 @@ const TREE_DEPTH = 3;
 const STOP_WAIT_MS = 10_000;
 const POLL_MS = 500;
 
+type ShDeps = GitShDeps & Pick<Sys, "probe">;
+
 /** `sh` must be Git for Windows' own, and must run a command. */
-async function shProblem(sys: Sys): Promise<string | null> {
+async function findWorkingSh(sys: ShDeps): Promise<GitSh> {
   const found = await findGitSh(sys);
   if ("problem" in found) {
-    return found.problem;
+    return found;
   }
   const ran = await sys.probe("sh", ["-c", "echo ready"]);
   if (ran?.trim() !== "ready") {
-    return `sh at ${found.onPath} is on PATH but would not run a command`;
+    return {
+      problem: `sh at ${found.onPath} is on PATH but would not run a command`,
+    };
   }
-  return null;
+  return found;
+}
+
+async function shProblem(sys: ShDeps): Promise<string | null> {
+  const found = await findWorkingSh(sys);
+  return "problem" in found ? found.problem : null;
 }
 
 /** The kinds of link the suite makes: to a file, to a folder, and to
@@ -98,4 +115,26 @@ export async function readinessProblems(
     await treeProblem(sys),
   ];
   return problems.filter((problem) => problem !== null);
+}
+
+/** Checks `sh` alone and prints what it found. Returns the exit code. */
+export async function main(sys: ShDeps & Pick<Sys, "print">): Promise<number> {
+  const found = await findWorkingSh(sys);
+  if ("problem" in found) {
+    sys.print(`machine not ready: ${found.problem}\n`);
+    return 1;
+  }
+  sys.print(`sh is ready: ${found.onPath} (Git's shell: ${found.sh})\n`);
+  return 0;
+}
+
+// Node's own answer, not a comparison of paths: a path spelled another way
+// (through a link, say) would compare unequal, and the check would pass
+// having checked nothing.
+if (import.meta.main) {
+  const code = await main(createRealSys());
+  // Leave once the output is flushed, even if a leftover handle is still open.
+  process.stdout.write("", () => {
+    process.exit(code);
+  });
 }

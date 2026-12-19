@@ -195,6 +195,15 @@ jobs:
           check-latest: true
           cache: pnpm
 
+      # The check `pnpm windows-run` makes of Git's `sh`, by the same code, so
+      # a rule about it can't hold on one Windows machine and fail here only
+      # once the tests start. It needs no dependencies, so it runs before the
+      # install, in the default shell, which leaves PATH as the gate sees it.
+      - &sh-ready
+        name: Check Git's sh is ready
+        timeout-minutes: 2
+        run: node scripts/windows-run/remote/readiness.ts
+
       - &install
         name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -283,6 +292,7 @@ jobs:
       - *checkout
       - *standalone-pnpm
       - *node
+      - *sh-ready
       - *standalone-seen
       - *install
       - *gate-part
