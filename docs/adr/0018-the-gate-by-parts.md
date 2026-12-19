@@ -55,8 +55,9 @@ that the parts add up to the whole gate.**
 - **Reports.** A part writes a versioned JSON report (format, version,
   repository, commit, run and attempt, leg, Node version, how pnpm ran, the
   gate's version, the part, its exit code and every outcome) after its checks,
-  pass or fail. It is created exclusively: a file already at that path is
-  refused, never overwritten.
+  pass or fail. A part whose unchanged-tree guard fails writes none. It is
+  created exclusively: a file already at that path is refused, never
+  overwritten.
 - **The verifier.** `temple-bar gate --verify-parts <folder> --leg <leg>`
   works out the expected parts and each one's outcomes itself, from its own
   inventory and the same plan, never from the reports. It passes only when the

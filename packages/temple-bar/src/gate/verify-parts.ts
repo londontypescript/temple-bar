@@ -27,6 +27,7 @@ import {
 import { buildPlan, expectedOutcomes, partsOf } from "./plan.ts";
 import { prepare } from "./plan-run.ts";
 import { isFailure } from "./report.ts";
+import type { TreeGuard } from "./tree-guard.ts";
 
 export interface VerifyOptions {
   readonly folder: string;
@@ -153,6 +154,7 @@ function notExact(expected: readonly string[], found: Found): string[] {
 export async function verifyParts(
   ctx: Context,
   files: PartFiles,
+  guard: TreeGuard,
   options: VerifyOptions,
 ): Promise<number> {
   requireActionsRun(ctx, "--verify-parts");
@@ -201,6 +203,8 @@ export async function verifyParts(
     );
   }
 
+  // Said before the problems, so the re-run hint stays the last line.
+  const treeFailure = await guard.settle();
   if (problems.length > 0) {
     const staleAttempt = found.some(
       ({ report }) =>
@@ -214,6 +218,9 @@ export async function verifyParts(
         "",
       ].join("\n"),
     );
+    return 1;
+  }
+  if (treeFailure !== undefined) {
     return 1;
   }
   for (const { file, report } of found) {

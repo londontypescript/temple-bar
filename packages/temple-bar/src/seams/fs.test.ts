@@ -202,6 +202,49 @@ void test("fs seam: deviceId reads the entry itself, never a link's target, and 
   }
 });
 
+void test("fs seam: stamp reads the entry itself, exactly, and is undefined when nothing is there", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-fs-stamp-"));
+  try {
+    const fs = createFsSeam();
+    const file = path.join(dir, "file");
+    writeFileSync(file, "bytes");
+    mkdirSync(path.join(dir, "folder"));
+    realLink("file", path.join(dir, "live"));
+    realLink("missing", path.join(dir, "dangling"));
+
+    for (const [name, kind] of [
+      ["file", "file"],
+      ["folder", "directory"],
+      ["live", "symlink"],
+      ["dangling", "symlink"],
+    ] as const) {
+      const own = await fsp.lstat(path.join(dir, name), { bigint: true });
+      assert.deepEqual(await fs.stamp(path.join(dir, name)), {
+        kind,
+        device: own.dev,
+        inode: own.ino,
+        size: own.size,
+        mtimeNs: own.mtimeNs,
+        ctimeNs: own.ctimeNs,
+      });
+    }
+    assert.equal((await fs.stamp(file))?.size, 5n);
+    assert.notEqual(
+      (await fs.stamp(path.join(dir, "live")))?.inode,
+      (await fs.stamp(file))?.inode,
+    );
+
+    assert.equal(await fs.stamp(path.join(dir, "missing")), undefined);
+    // Filesystems differ on this error, and all of them mean the same here.
+    assert.equal(await fs.stamp(path.join(file, "child")), undefined);
+    await assert.rejects(fs.stamp(`${file}\0`), {
+      code: "ERR_INVALID_ARG_VALUE",
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("fs seam: readdir gives each entry's own kind, a link as a link, and undefined for a missing folder", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-fs-readdir-"));
   try {

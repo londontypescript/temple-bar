@@ -5,7 +5,8 @@
 //
 //   0  everything passes
 //   1  a check failed (stack script(s), the workspace inventory, a base
-//      check, or several)
+//      check, or several), or a file changed while the gate ran (see
+//      tree-guard.ts)
 //   2  a required script is missing from a package.json or does nothing
 //      (in the root, only once the repo has content of its own)
 //
@@ -29,7 +30,7 @@
 
 import type { CommandEntry } from "../registry.ts";
 import type { Context } from "../context.ts";
-import { parseGateArgs } from "./options.ts";
+import { parseGateArgs, type GateMode } from "./options.ts";
 import { createRealPartFiles, type PartFiles } from "./part-files.ts";
 import { runPart } from "./part-run.ts";
 import { buildPlan } from "./plan.ts";
@@ -38,19 +39,42 @@ import { createRealGateTools, type GateTools } from "./tools.ts";
 import { checkPinnedVersion } from "../pinned-version.ts";
 import { writeReport } from "./report.ts";
 import { REQUIRED_SCRIPTS } from "./stack.ts";
+import { guardTree, withTreeOutcome, type TreeGuard } from "./tree-guard.ts";
 import { verifyParts } from "./verify-parts.ts";
 
 /** Every check in the plan, in order (plan.ts). */
-async function runWholeGate(ctx: Context, tools: GateTools): Promise<number> {
+async function runWholeGate(
+  ctx: Context,
+  tools: GateTools,
+  guard: TreeGuard,
+): Promise<number> {
   const prepared = await prepare(ctx);
-  const run = await runEntries(
+  const checked = await runEntries(
     ctx,
     prepared,
     tools,
     buildPlan(prepared.inventory),
   );
+  const run = withTreeOutcome(checked, await guard.settle());
   writeReport(ctx, run.outcomes);
   return exitCodeOf(run);
+}
+
+async function runMode(
+  ctx: Context,
+  tools: GateTools,
+  files: PartFiles,
+  guard: TreeGuard,
+  mode: GateMode,
+): Promise<number> {
+  switch (mode.kind) {
+    case "whole":
+      return runWholeGate(ctx, tools, guard);
+    case "part":
+      return runPart(ctx, tools, files, guard, mode);
+    case "verify":
+      return verifyParts(ctx, files, guard, mode);
+  }
 }
 
 async function runGate(
@@ -65,6 +89,8 @@ async function runGate(
     ctx.stderr.write(`gate: ${mode}\n`);
     return 1;
   }
+  // Before anything that judges the tree is read from it.
+  const guard = await guardTree(ctx);
   // Before any mode's work: a stale install would judge the repo by the
   // wrong version's rules.
   const pin = await checkPinnedVersion(ctx, ctx.cwd, "no check ran");
@@ -75,13 +101,13 @@ async function runGate(
   if (pin.note !== undefined) {
     ctx.stdout.write(`gate: ${pin.note}\n`);
   }
-  switch (mode.kind) {
-    case "whole":
-      return runWholeGate(ctx, tools);
-    case "part":
-      return runPart(ctx, tools, files, mode);
-    case "verify":
-      return verifyParts(ctx, files, mode);
+  try {
+    return await runMode(ctx, tools, files, guard, mode);
+  } catch (error) {
+    // A file that vanished under a check can be what it threw about, so the
+    // reader is told that the tree moved too.
+    await guard.settle();
+    throw error;
   }
 }
 
@@ -166,8 +192,11 @@ export function createGateCommand(
       "GitHub Actions, where an unreachable API fails). In GitHub Actions it",
       "needs GH_TOKEN (GH_TOKEN: ${{ github.token }} on the gate step) and",
       "fails without one. Ends by listing each check and its outcome.",
+      "Fails when a file git lists (tracked, or untracked and not ignored) was",
+      "added, removed or written to while the gate ran, even if the edit was",
+      "undone: the checks may not all have read the same files.",
       "",
-      "Exit codes: 0 every check passed, 1 a check failed,",
+      "Exit codes: 0 every check passed, 1 a check failed or a file changed,",
       "2 a required script is missing from a package.json or does nothing.",
       "",
       "By part, in GitHub Actions only (GITHUB_ACTIONS=true, GITHUB_REPOSITORY,",
@@ -177,7 +206,8 @@ export function createGateCommand(
       "root's four scripts) or a package, by its folder (packages/app). Its",
       "exit code follows the rules above for that part's checks. It then",
       "writes a JSON report of the run, commit, leg, Node, pnpm, gate version",
-      "and every outcome to <file>, which must not exist yet.",
+      "and every outcome to <file>, which must not exist yet; when a file",
+      "changed while it ran, it writes no report.",
       "--verify-parts <folder> --leg <leg> works out the parts itself and",
       "passes only when <folder> holds exactly one report per part, each",
       "from this run, commit, leg, Node, pnpm and gate, with exactly that",

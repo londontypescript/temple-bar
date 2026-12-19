@@ -69,6 +69,7 @@ request after its last merge.
 | Setup says set up only when protection is in place                     | setup reads the rules GitHub enforces after its changes, runs the gate's own rule checks on them, and needs a CodeQL analysis of every language on `main`, from 0.3.0; nothing checks again later except the gate's rule checks | **Blocked** at setup                |
 | The judge's ruleset lets only the repository admin role past it        | setup reports any other bypass list and ends non-zero, from 0.3.0; it puts the list back only on a repository admin's yes at a terminal                                                                                         | **Detected** after                  |
 | The parts of a split gate add up to the whole gate                     | `temple-bar gate --verify-parts` in CI, on the Windows legs                                                                                                                                                                     | **Blocked** via CI                  |
+| Files unchanged while the gate runs                                    | the gate, whole and by parts: type, identity, size, mtime and ctime of every file git lists and doesn't ignore, before and after, from 0.4.0; limits below                                                                      | **Blocked** via CI                  |
 | Every package's scripts unchanged                                      | the judge, from 0.1.0                                                                                                                                                                                                           | **Blocked** on GitHub               |
 | No `package.yaml` or `package.json5` added, changed or removed         | the judge, from 0.4.0, at any depth; pnpm reads either as a manifest                                                                                                                                                            | **Blocked** on GitHub               |
 | pnpm's install settings unchanged at any depth                         | the judge, from 0.1.0; from 0.3.0 a catalog-only change to the root `pnpm-workspace.yaml` passes under ADR 0015's grammar, in the judge, `ready` and `merge` alike                                                              | **Blocked** on GitHub               |
@@ -97,6 +98,14 @@ preserves edited or unrecognized content, and reports workflow conflicts.
 Independent frozen npm output, release inventories and installed packed
 regressions defend ownership and preservation. Existing shim/workflow bytes
 and exact hook/workflow policy were unchanged by it.
+
+From 0.4.0, the gate fails when a file changed while it ran, even if the
+change was undone. It compares the metadata of the files git lists, so it
+doesn't see a temporary file created and removed between its two snapshots;
+changes to ignored files, inside `.git`, inside a submodule or a nested
+repository, or outside the checkout, what a symlink points at included; a
+whole folder moved away and moved back; or an edit undone within one tick of
+the disk's clock (milliseconds on most, a second or two on a few).
 
 Known limits of the required gate and title checks: the gate reads the rules
 GitHub enforces on `main`, which don't show who may bypass them, so it can say
