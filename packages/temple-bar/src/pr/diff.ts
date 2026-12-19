@@ -56,7 +56,10 @@ interface NumstatEntry {
 }
 
 /** Parses `git diff --numstat -z` output. A plain entry is
- * "added\tdeleted\tpath\0"; a rename is "added\tdeleted\t\0old\0new\0". */
+ * "added\tdeleted\tpath\0"; a rename is "added\tdeleted\t\0old\0new\0".
+ * Only the first two tabs separate fields. A name can hold tabs of its own,
+ * and cut at one it could pass for a lockfile, or for a rename, which would
+ * take the next two records as its names. */
 export function parseNumstat(output: string): NumstatEntry[] {
   const fields = output.split("\0");
   const entries: NumstatEntry[] = [];
@@ -66,7 +69,8 @@ export function parseNumstat(output: string): NumstatEntry[] {
     if (head === undefined || head === "") {
       continue;
     }
-    const [added = "", deleted = "", inlinePath = ""] = head.split("\t");
+    const [added = "", deleted = "", ...name] = head.split("\t");
+    const inlinePath = name.join("\t");
     const lines = (Number(added) || 0) + (Number(deleted) || 0);
     if (inlinePath === "") {
       index++; // the old name; only the new one matters
