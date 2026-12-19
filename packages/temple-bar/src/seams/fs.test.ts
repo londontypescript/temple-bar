@@ -153,6 +153,32 @@ void test("fs seam: chmod changes the file mode", async () => {
   }
 });
 
+void test("fs seam: isExecutable asks whether this user can run the file, through a link too", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-fs-executable-"));
+  try {
+    const fs = createFsSeam();
+    const file = path.join(dir, "hook");
+    const link = path.join(dir, "link");
+    writeFileSync(file, "#!/bin/sh\n");
+    realLink("hook", link);
+    await fs.chmod(file, 0o700);
+    assert.equal(await fs.isExecutable(file), true);
+    assert.equal(await fs.isExecutable(link), true);
+    await fs.chmod(file, 0o644);
+    // Windows keeps no such permission, so a file stays executable there.
+    const windows = process.platform === "win32";
+    assert.equal(await fs.isExecutable(file), windows);
+    assert.equal(await fs.isExecutable(link), windows);
+
+    assert.equal(await fs.isExecutable(path.join(dir, "missing")), false);
+    await assert.rejects(fs.isExecutable(`${file}\0`), {
+      code: "ERR_INVALID_ARG_VALUE",
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("fs seam: copyNew copies with the file's permissions, and never over an existing file", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-fs-seam-"));
   try {

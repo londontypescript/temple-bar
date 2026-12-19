@@ -63,6 +63,11 @@ export interface FsSeam {
   /** Creates a directory and any missing parents; a no-op if it exists. */
   mkdirp(path: string): Promise<void>;
   chmod(path: string, mode: number): Promise<void>;
+  /** Whether this user can execute the file, following links: the question
+   * git itself asks before running a hook. A missing file is false; rejects
+   * on any error but a refusal. Windows keeps no such permission, so there
+   * every file that exists is true. */
+  isExecutable(path: string): Promise<boolean>;
   /** Copies a file, keeping its permissions, but never over an existing
    * one: resolves false, and changes nothing, when `to` already exists. */
   copyNew(from: string, to: string): Promise<boolean>;
@@ -182,6 +187,19 @@ export function createFsSeam(): FsSeam {
     },
     async chmod(path, mode) {
       await fsp.chmod(path, mode);
+    },
+    async isExecutable(path) {
+      try {
+        await fsp.access(path, constants.X_OK);
+        return true;
+      } catch (error) {
+        if (
+          isErrnoException(error) &&
+          (error.code === "EACCES" || error.code === "ENOENT")
+        )
+          return false;
+        throw error;
+      }
     },
     async copyNew(from, to) {
       try {
