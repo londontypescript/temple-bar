@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { GUARDED_CHECKS } from "./guarded-checks.ts";
 import {
   isGuarded,
   isInstallSetting,
   isManifest,
+  isOtherManifest,
   isRootManifest,
   readsText,
 } from "./guarded-paths.ts";
@@ -42,6 +44,39 @@ void test("a package.json under a folder named exactly node_modules is left out;
   // Install settings are never left out.
   assert.equal(isInstallSetting("node_modules/a/.npmrc"), true);
   assert.equal(isGuarded("node_modules/a/.npmrc"), true);
+});
+
+void test("a package.yaml or package.json5 is guarded whole at any depth, in any case, and never read", () => {
+  for (const file of [
+    "package.yaml",
+    "package.json5",
+    "packages/a/package.yaml",
+    "packages/a/package.json5",
+    "deep/er/Package.YAML",
+    "deep/er/PACKAGE.JSON5",
+    "node_modules/a/package.yaml",
+    "node_modules/a/package.json5",
+    // Full-width letters, which fold to the plain name.
+    "ｐackage.yaml",
+  ]) {
+    assert.equal(isOtherManifest(file), true, file);
+    assert.equal(isGuarded(file), true, file);
+    assert.equal(readsText(file), false, file);
+  }
+  for (const file of [
+    "package.yml",
+    "package.yaml.bak",
+    "my-package.json5",
+    "package.yaml/README.md",
+  ]) {
+    assert.equal(isGuarded(file), false, file);
+  }
+});
+
+void test("the description of what is guarded names every manifest pnpm reads", () => {
+  for (const name of ["package.json's", "package.yaml", "package.json5"]) {
+    assert.ok(GUARDED_CHECKS.split(" ").includes(name), name);
+  }
 });
 
 void test("workflows, temple-bar's config and the lockfile keep their exact names and places", () => {

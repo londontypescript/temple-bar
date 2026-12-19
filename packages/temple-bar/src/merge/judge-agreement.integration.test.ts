@@ -201,7 +201,34 @@ const cases: readonly AgreementCase[] = [
   ],
 ];
 
-for (const one of cases) {
+/** Every way a pull request can touch a manifest the judge doesn't parse, at
+ * the root and nested. */
+const otherManifestCases = ["package.yaml", "package.json5"].flatMap((name) =>
+  ["", "packages/a/"].flatMap((folder): AgreementCase[] => {
+    const file = `${folder}${name}`;
+    // JSON is valid YAML and JSON5, so one text serves both names.
+    return [
+      [`${file} added`, {}, { [file]: A }, [`${file} (added)`]],
+      [`${file} changed`, { [file]: A }, { [file]: B }, [`${file} (modified)`]],
+      [`${file} deleted`, { [file]: A }, {}, [`${file} (removed)`]],
+      [
+        `${file} renamed to an ordinary file`,
+        { [file]: A },
+        { [`${file}.bak`]: A },
+        [`${file} (removed)`],
+      ],
+      [
+        `an ordinary file renamed to ${file}`,
+        { [`${file}.bak`]: A },
+        { [file]: A },
+        [`${file} (added)`],
+      ],
+      [`${file} unchanged`, { [file]: A }, { [file]: A }, []],
+    ];
+  }),
+);
+
+for (const one of [...cases, ...otherManifestCases]) {
   void test(`judge, ready and merge agree: ${one[0]}`, async (t) => {
     await assertAgree(t, [one]);
   });

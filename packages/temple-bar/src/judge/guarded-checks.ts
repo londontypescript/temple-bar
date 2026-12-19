@@ -8,6 +8,7 @@
 export const GUARDED_CHECKS =
   "a workflow; any package.json's scripts, its temple-bar version or its " +
   "packageManager and devEngines fields, the root's pnpm field, or a " +
-  "package.json added with scripts or removed; temple-bar's entries in " +
-  "the root lockfile; pnpm's install settings at any depth " +
+  "package.json added with scripts or removed; a package.yaml or " +
+  "package.json5 at any depth; temple-bar's entries in the root lockfile; " +
+  "pnpm's install settings at any depth " +
   "(pnpm-workspace.yaml, a pnpmfile, .npmrc); or temple-bar.config.json";

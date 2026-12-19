@@ -43,6 +43,8 @@ export const EARLIER_OUTPUT_HASHES: Readonly<
     "4839cce5a86a09af8f3ceffc93187ce18b0eae62d715869cfc07d289f873a2fd",
     // 0.1.0–0.2.2
     "3ec54b22c3c95b6e682747293ef201135bf7e760f98b82f384fc9f7d4891a60d",
+    // 0.3.0
+    "e001d6f94ae19c23ebe0383b5843d7bba9cd5a8736f1e45cd8bccf74a6cff7f3",
   ],
   ".github/workflows/temple-bar-gate.yml": [
     // 0.0.9–0.2.2
