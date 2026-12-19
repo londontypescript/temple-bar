@@ -49,6 +49,14 @@ class UnreadableTree extends Error {
   }
 }
 
+/** `text` in quotes, safe inside any line of a message, and still JSON that
+ * reads back as it was. A line break in a name can't start a line of its
+ * own, and no name can hold `##[`, which GitHub's runner obeys as a command
+ * anywhere in a line. */
+function quoted(text: string): string {
+  return JSON.stringify(text).replaceAll("##[", "#\\u0023[");
+}
+
 /** At most MOST_LINES of `lines`, indented, and how many were left out. */
 function firstLines(lines: readonly string[]): string {
   const more = lines.length - MOST_LINES;
@@ -62,9 +70,7 @@ function firstLines(lines: readonly string[]): string {
 
 function causesOf(error: unknown): string {
   return firstLines(
-    error instanceof UnreadableTree
-      ? error.causes
-      : [JSON.stringify(String(error))],
+    error instanceof UnreadableTree ? error.causes : [quoted(String(error))],
   );
 }
 
@@ -99,7 +105,7 @@ async function listTree(ctx: Context): Promise<string[]> {
   if (code !== 0) {
     const said = stderr.trim();
     throw new UnreadableTree([
-      `git ls-files failed in ${ctx.cwd}: ${said === "" ? "no output" : JSON.stringify(said)}`,
+      `git ls-files failed in ${quoted(ctx.cwd)}: ${said === "" ? "no output" : quoted(said)}`,
     ]);
   }
   const warnings = stderr
@@ -107,7 +113,7 @@ async function listTree(ctx: Context): Promise<string[]> {
     .filter((line) => line !== "" && !leavesListWhole(line));
   if (warnings.length > 0) {
     throw new UnreadableTree(
-      warnings.map((line) => `git ls-files said ${JSON.stringify(line)}`),
+      warnings.map((line) => `git ls-files said ${quoted(line)}`),
     );
   }
   const names = splitNul(stdout);
@@ -120,7 +126,7 @@ async function listTree(ctx: Context): Promise<string[]> {
   const unnamed = names.filter(undecodable);
   if (unnamed.length > 0) {
     throw new UnreadableTree(
-      unnamed.map((name) => `${JSON.stringify(name)} (not a UTF-8 name)`),
+      unnamed.map((name) => `${quoted(name)} (not a UTF-8 name)`),
     );
   }
   // git repeats a path that is in a merge conflict.
@@ -155,9 +161,7 @@ async function readTree(ctx: Context): Promise<Tree> {
     throw new UnreadableTree(
       [...unreadable.keys()]
         .sort()
-        .map(
-          (name) => `${JSON.stringify(name)} (${unreadable.get(name) ?? ""})`,
-        ),
+        .map((name) => `${quoted(name)} (${unreadable.get(name) ?? ""})`),
     );
   }
   return tree;
@@ -206,8 +210,7 @@ function changesBetween(before: Tree, after: Tree): string[] {
       fields === "ctime"
         ? "; a permission change, a rename or a hard link does that too"
         : "";
-    // Quoted, so a line break in a name can't start a line of its own.
-    const line = `${what.padEnd(7)}  ${JSON.stringify(name)}`;
+    const line = `${what.padEnd(7)}  ${quoted(name)}`;
     return [fields === "" ? line : `${line} (${fields}${also})`];
   });
 }

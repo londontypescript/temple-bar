@@ -114,16 +114,11 @@ void test("tree guard: a folder is compared by type and identity alone, anything
   const built = { size: 1n, mtimeNs: 1n, ctimeNs: 1n };
   assert.equal(await verdictOn(folder, { ...folder, ...built }), "");
   for (const moved of [{ device: 1n }, { inode: 1n }]) {
-    assert.equal(
-      await verdictOn(folder, { ...folder, ...built, ...moved }),
-      '  changed  "x" (identity)\n',
-    );
+    const replaced = { ...folder, ...built, ...moved };
+    const said = await verdictOn(folder, replaced);
+    assert.equal(said, '  changed  "x" (identity)\n');
   }
-  assert.equal(
-    await verdictOn(folder, STAMP),
-    '  changed  "x" (type)\n',
-    "a folder replaced by a file",
-  );
+  assert.equal(await verdictOn(folder, STAMP), '  changed  "x" (type)\n');
   for (const kind of ["symlink", "other"] as const) {
     assert.equal(
       await verdictOn({ ...STAMP, kind }, { ...STAMP, kind, size: 1n }),
@@ -293,9 +288,9 @@ void test("tree guard: a listing git may have cut short can't be read, and git's
   const cases: [Partial<GitResult>, string][] = [
     [
       { code: 128, stdout: "", stderr: "fatal: not a git\nrepository\n" },
-      'git ls-files failed in /repo: "fatal: not a git\\nrepository"',
+      'git ls-files failed in "/repo": "fatal: not a git\\nrepository"',
     ],
-    [{ code: null, stdout: "" }, "git ls-files failed in /repo: no output"],
+    [{ code: null, stdout: "" }, 'git ls-files failed in "/repo": no output'],
     [{ stderr: `${denied}\n` }, `git ls-files said ${JSON.stringify(denied)}`],
     // A harmless line beside it doesn't hide it.
     [
@@ -312,6 +307,36 @@ void test("tree guard: a listing git may have cut short can't be read, and git's
     assert.equal(first, `  ${line}\n`);
     assert.equal(again, first);
   }
+});
+
+void test("tree guard: nothing quoted gives GitHub's runner a command, and all of it reads back as it was", async () => {
+  // The runner obeys "##[" wherever it is in a line.
+  const marked = "###[error]x";
+  const folder = "/repo\n##[error]x";
+  let text = "";
+  for (const spoil of [
+    ({ fs }) => fs.stampErrors.set(at(marked), new Error("denied")),
+    ({ git }) => Object.assign(git, { stdout: `${marked}\uFFFD\0` }),
+    ({ git }) => Object.assign(git, { stderr: marked }),
+    ({ git }) => Object.assign(git, { code: 1, stderr: marked }),
+  ] satisfies ((tree: ReturnType<typeof checkout>) => void)[]) {
+    text += (await unreadable(spoil, [marked])).first;
+  }
+  const { ctx, git, fs, said } = checkout([marked]);
+  const guard = await guardTree(ctx);
+  fs.files.set(at(marked), "text\n");
+  await guard.settle();
+  git.code = 1;
+  await assert.rejects(guardTree({ ...ctx, cwd: folder }), (error) => {
+    text += said.join("") + String(error);
+    return true;
+  });
+  assert.ok(!text.includes("##["), text);
+  const quotes = text.match(/"(?:[^"\\]|\\.)*"/g) ?? [];
+  assert.deepEqual(
+    quotes.map((each) => JSON.parse(each) as string),
+    [marked, `${marked}\uFFFD`, marked, "/repo", marked, marked, folder],
+  );
 });
 
 void test("tree guard: only what the macOS sandbox makes git print on every run is ignored", async () => {

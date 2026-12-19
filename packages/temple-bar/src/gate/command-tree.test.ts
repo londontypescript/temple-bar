@@ -145,20 +145,22 @@ async function gateWhile(
 }
 
 /** Verifies a leg's reports, `spoil`ed first, with `during` run as the
- * verifier reads one. */
+ * verifier reads the last one: a snapshot any earlier would miss it. */
 async function verifyWhile(
   during: (tree: Tree) => void,
   spoil: (files: FakePartFiles) => void = () => undefined,
 ) {
   const { files } = await everyPartReported();
   spoil(files);
+  let unread = files.entries.size;
   const { ctx, tree, stdout, stderr } = checkout(() => undefined);
   const code = await runGate(
     ctx,
     {
       ...files,
       read(target) {
-        during(tree);
+        unread -= 1;
+        if (unread === 0) during(tree);
         return files.read(target);
       },
     },
@@ -285,7 +287,7 @@ void test("gate tree: a tree that can't be read again fails every mode", async (
       (tree) => {
         tree.gitFails = true;
       },
-      /^ {2}git ls-files failed in \/repo: "fatal: no repository"$/m,
+      /^ {2}git ls-files failed in "\/repo": "fatal: no repository"$/m,
     ],
   ];
   for (const [spoil, cause] of causes) {
