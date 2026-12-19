@@ -4,7 +4,9 @@ Date: 2026-10-01, updated 2026-10-03 and 2026-10-09, revised 2026-11-12:
 lint scripts deny warnings
 ([#496](https://github.com/londontypescript/temple-bar/issues/496)), and
 2026-11-13: regex shapes in tests
-([#512](https://github.com/londontypescript/temple-bar/issues/512)). Status:
+([#512](https://github.com/londontypescript/temple-bar/issues/512)), and
+2026-12-19: knip stays free of zod
+([#554](https://github.com/londontypescript/temple-bar/issues/554)). Status:
 accepted (decisions 10, 15, 20, 23, 36, 43, 59, 102 and 103; 10 and 15 are
 recorded below with their implementation status).
 
@@ -63,6 +65,12 @@ built yet, planned for 0.5.0
 lockfile. The library rather than the markdownlint-cli2 command: the gate
 already lists the files, and the command's file matching brought in a
 dependency with an unpatched flaw (Dependabot, 2026-10-03).
+knip stays at 6.48.0 until a later version no longer brings in zod through
+`formatly`, as every one from 6.49.0 does: zod 4.6.5, which knip 6.39.0
+brought in, had a known denial of service
+([#554](https://github.com/londontypescript/temple-bar/issues/554),
+2026-12-19). That requirement is reconsidered if it would otherwise block a
+security fix in knip or oxc-parser.
 Built-in Markdown integrity checks cover actual local links and images,
 including supported HTML references, and undefined explicit full/collapsed
 reference labels. They do not require files mentioned only in inline code

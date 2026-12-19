@@ -32,6 +32,10 @@ import { packBoth, type Tarballs } from "./support/pack.ts";
 import { serveTarball, type LocalRegistry } from "./support/registry.ts";
 import { initRepo } from "./support/repo.ts";
 import { describe, run, type RunResult } from "./support/run.ts";
+import {
+  assertInstalledParsers,
+  probeRegexShapes,
+} from "./support/unused-probes.ts";
 
 const PACKAGE_NAME = "@londontypescript/temple-bar";
 
@@ -187,6 +191,7 @@ for (const pm of ["pnpm"] as const) {
         registry.requested.includes(PACKAGE_NAME),
         "added from the registry",
       );
+      assertInstalledParsers(inDir);
 
       const pkg = JSON.parse(
         readFileSync(path.join(dir, "package.json"), "utf8"),
@@ -260,6 +265,7 @@ for (const pm of ["pnpm"] as const) {
         /skipped +branch ruleset \(origin is not on GitHub\)/,
       );
       assert.match(gate.stdout, /passed +gate and title workflows/);
+      await probeRegexShapes(inDir);
 
       // An edited gate workflow fails the installed gate, which names the
       // file and the line.

@@ -3,6 +3,7 @@ import path from "node:path";
 
 const GROUPS = [
   "files",
+  "subpaths",
   "dependencies",
   "devDependencies",
   "optionalPeerDependencies",

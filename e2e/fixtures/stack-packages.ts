@@ -234,8 +234,9 @@ test("the terminal app prints the shared label", { timeout: 60_000 }, () => {
 
 function desktop(): Record<string, string> {
   return {
-    // main names the Electron main process; the preload script is built by
-    // its own esbuild script, an entry knip finds only through knip.json.
+    // main names the Electron main process. knip finds the preload script in
+    // the esbuild command that builds it, and the splash window's script, an
+    // argument to the app's own build script, only through knip.json.
     "apps/desktop/package.json": manifest(
       "@stack/desktop",
       {
@@ -246,6 +247,7 @@ function desktop(): Record<string, string> {
       {
         "build:preload":
           "esbuild src/preload.ts --bundle --platform=node --external:electron --outfile=dist/preload.cjs",
+        "build:splash": "node build-entry.mjs src/splash.ts",
       },
     ),
     "apps/desktop/tsconfig.json": TSCONFIG,
@@ -266,6 +268,18 @@ void app.whenReady().then(() => {
 import { stackValue } from "@stack/shared";
 
 contextBridge.exposeInMainWorld("stack", { label: stackValue().label });
+`,
+    "apps/desktop/build-entry.mjs": `import { build } from "esbuild";
+
+await build({
+  entryPoints: [process.argv[2]],
+  bundle: true,
+  outdir: "dist",
+});
+`,
+    "apps/desktop/src/splash.ts": `import { stackValue } from "@stack/shared";
+
+document.title = stackValue().label;
 `,
     "apps/desktop/src/title.ts": `export function windowTitle(label: string): string {
   return \`\${label} (desktop)\`;
