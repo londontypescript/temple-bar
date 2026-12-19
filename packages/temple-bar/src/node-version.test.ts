@@ -11,6 +11,17 @@ void test("the minimum Node is the one this package declares in engines.node", (
   assert.equal(manifest.engines.node, `>=${String(MIN_NODE_MAJOR)}`);
 });
 
+void test("the repo's own package.json declares the same minimum Node", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+  ) as { engines: { node: string } };
+  assert.equal(
+    manifest.engines.node,
+    `>=${String(MIN_NODE_MAJOR)}`,
+    "the root package.json's engines.node must match MIN_NODE_MAJOR",
+  );
+});
+
 void test("an older Node is named with its path, what is needed and the fix", () => {
   const message = nodeTooOldMessage("22.12.0", "/old/bin/node");
   assert.ok(message !== undefined);
