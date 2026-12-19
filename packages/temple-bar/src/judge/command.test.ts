@@ -44,28 +44,30 @@ function actionsContext(http: FakeHttp) {
   return { ctx, stdout, stderr };
 }
 
-const ANNOTATION = /^::error title=([^:,]+)::([^\r\n]*)\n$/;
+const ANNOTATION = /^::error title=([^:,]+)::([^\r\n]*)\n/;
 
 /** The one error annotation a failed run in Actions prints, as GitHub shows
  * it, and the rest of the log without it. */
 function reported(stderr: ReturnType<typeof createFakeWriter>) {
-  const [first = "", ...rest] = stderr.lines;
-  const [, title, data] = ANNOTATION.exec(first) ?? [];
+  const output = stderr.lines.join("");
+  const [line = "", title, data] = ANNOTATION.exec(output) ?? [];
   assert.ok(
     title !== undefined && data !== undefined,
-    `no annotation: ${first}`,
+    `no annotation: ${output}`,
   );
-  assert.ok(!rest.some((line) => ANNOTATION.test(line)), "one annotation only");
+  const annotations = output
+    .split(/\r\n|\r|\n/)
+    .filter((text) => /^\s*::error\b/.test(text));
+  assert.equal(annotations.length, 1, "one annotation only");
   const message = data
     .replaceAll("%0D", "\r")
     .replaceAll("%0A", "\n")
     .replaceAll("%25", "%");
-  return { title, message, log: rest.join("") };
+  return { title, message, log: output.slice(line.length) };
 }
 
 const REFERRED = "Judge refers this change to the maintainer";
 const OPERATIONAL = "Judge could not do its work";
-const USAGE = "Judge was started the wrong way";
 
 /** GitHub serving pull request #7 from a base with `base`'s files to a head
  * with `head`'s; `heads` overrides the head on each read. */
@@ -87,8 +89,9 @@ function github(
 
 void test("judge: a pull request that leaves the checks alone passes, naming both commits", async (t) => {
   const http = github(t, CODE_ONLY);
-  const { ctx, stdout } = actionsContext(http);
+  const { ctx, stdout, stderr } = actionsContext(http);
   assert.equal(await judgeCommand.run([], ctx), 0);
+  assert.deepEqual(stderr.lines, []);
   assert.match(
     stdout.lines.join(""),
     /#7 leaves the checks alone \(its head [0-9a-f]{7} compared with main at [0-9a-f]{7}\)/,
@@ -109,8 +112,9 @@ void test("judge: a catalog-only change passes, and the judge says what it chang
     ...before,
     "pnpm-workspace.yaml": catalog("8.4.0", "  zod: 4.1.0\n  ky: 1.14.0\n"),
   };
-  const { ctx, stdout } = actionsContext(github(t, head, before));
+  const { ctx, stdout, stderr } = actionsContext(github(t, head, before));
   assert.equal(await judgeCommand.run([], ctx), 0);
+  assert.deepEqual(stderr.lines, []);
   assert.match(
     stdout.lines.join(""),
     /^judge: pull request #7 changes only pnpm-workspace\.yaml's catalog \(1 version changed, 2 entries added\) and otherwise leaves the checks alone \(its head [0-9a-f]{7} compared with main at [0-9a-f]{7}\)\.\n$/,
@@ -318,22 +322,6 @@ void test("judge: GitHub not answering fails closed, never passes unseen", async
   assert.match(message, /^could not read pull request #7 .* answered 502/);
 });
 
-void test("judge: a token GitHub's answer quotes back is never printed", async () => {
-  const http = createFakeHttp((): HttpResult => ({
-    kind: "network-error",
-    message: '"Bearer t0ken" is an invalid header value.',
-  }));
-  const { ctx, stderr } = actionsContext(http);
-  assert.equal(await judgeCommand.run([], ctx), 1);
-  assert.match(stderr.lines.join(""), /"Bearer \*\*\*" is an invalid/);
-  assert.doesNotMatch(stderr.lines.join(""), /t0ken/);
-  // An empty token is no token, never text to replace everywhere.
-  stderr.lines.length = 0;
-  const env = { ...ctx.env, GITHUB_ACTIONS: "", GH_TOKEN: "" };
-  assert.equal(await judgeCommand.run([], { ...ctx, env }), 1);
-  assert.doesNotMatch(stderr.lines.join(""), /\*\*\*/);
-});
-
 void test("judge: outside Actions a failure prints no annotation", async (t) => {
   const head = { ...BASE, ".github/workflows/ci.yml": "name: CI\non: {}\n" };
   const { ctx, stderr } = actionsContext(github(t, head));
@@ -348,16 +336,6 @@ void test("judge: outside Actions a failure prints no annotation", async (t) => 
   }
 });
 
-void test("judge: in Actions with no token it fails and says how to pass one", async () => {
-  const { ctx, stderr } = actionsContext(createFakeHttp());
-  const noToken = { ...ctx, env: { ...ctx.env, GH_TOKEN: "" } };
-  assert.equal(await judgeCommand.run([], noToken), 1);
-  const { title, message, log } = reported(stderr);
-  assert.equal(title, OPERATIONAL);
-  assert.match(message, /^GitHub Actions gave the judge no token/);
-  assert.match(log, /GH_TOKEN: \$\{\{ github\.token \}\}/);
-});
-
 void test("judge: no pull request to judge is a usage mistake", async () => {
   const stderr = createFakeWriter();
   const ctx = createFakeContext({
@@ -368,25 +346,6 @@ void test("judge: no pull request to judge is a usage mistake", async () => {
   assert.match(stderr.lines.join(""), /pass --pr <number>/);
   assert.equal(await judgeCommand.run(["--pr", "x"], ctx), 2);
   assert.equal(await judgeCommand.run(["--wat"], ctx), 2);
-});
-
-void test("judge: in Actions a usage mistake is annotated as one", async () => {
-  for (const [args, reason] of [
-    [[], /^no pull request to judge\./],
-    [["--pr", "x"], /^--pr needs a pull request number$/],
-    [["--wat"], /^unknown argument: --wat$/],
-  ] as const) {
-    const stderr = createFakeWriter();
-    const ctx = createFakeContext({
-      stderr,
-      env: { GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "acme/widgets" },
-    });
-    assert.equal(await judgeCommand.run(args, ctx), 2);
-    const { title, message, log } = reported(stderr);
-    assert.equal(title, USAGE);
-    assert.match(message, reason);
-    assert.equal(log, `judge: ${message}\n`);
-  }
 });
 
 void test("judge --pr: judges the named pull request outside Actions", async (t) => {

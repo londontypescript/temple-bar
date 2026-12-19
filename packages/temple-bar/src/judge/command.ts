@@ -40,6 +40,17 @@ function tokenFrom(ctx: Context): string | undefined {
   return undefined;
 }
 
+/** The text without the token. Node quotes a token it can't send as a header
+ * in its error, sometimes without the spaces or line break around it, so
+ * only what lies between them is looked for. */
+function withoutToken(ctx: Context, text: string): string {
+  const token = tokenFrom(ctx)?.trim();
+  // Replacing an empty string would put the stars between all characters.
+  return token === undefined || token === ""
+    ? text
+    : text.replaceAll(token, "***");
+}
+
 function parsePrFlag(args: readonly string[]): number | string | undefined {
   if (args.length === 0) {
     return undefined;
@@ -152,6 +163,31 @@ const TITLES = {
   usage: "Judge was started the wrong way",
 } as const;
 
+/** GitHub shows this many characters of an annotation and drops the rest
+ * without a word, so a longer one is cut here, where it can say so. */
+const ANNOTATION_LIMIT = 4096;
+const CUT_NOTE = " … (more in the job log)";
+
+function shorten(text: string): string {
+  if (text.length <= ANNOTATION_LIMIT) {
+    return text;
+  }
+  return (
+    text
+      .slice(0, ANNOTATION_LIMIT - CUT_NOTE.length)
+      // The first half of a character the cut went through, such as an emoji.
+      .replace(/[\uD800-\uDBFF]$/, "") + CUT_NOTE
+  );
+}
+
+function annotate(
+  ctx: Context,
+  kind: keyof typeof TITLES,
+  summary: string,
+): void {
+  ctx.stderr.write(formatAnnotation("error", TITLES[kind], shorten(summary)));
+}
+
 /** The text as it is, but never obeyed. GitHub runs a line of output that
  * starts with `::` or holds `##[` as a command, and a pull request chooses
  * its file names, line breaks included: one could hide this job's output or
@@ -178,12 +214,12 @@ function reportFailure(
     ctx.stderr.write(log);
     return;
   }
-  ctx.stderr.write(formatAnnotation("error", TITLES[kind], summary));
+  annotate(ctx, kind, summary);
   ctx.stderr.write(withCommandsOff(log));
 }
 
-/** The refusal in short. The findings come last because GitHub cuts a long
- * annotation off at the end. */
+/** The refusal in short. The findings come last because a long annotation
+ * is cut off at the end. */
 function summariseCheckChanges(findings: readonly string[]): string {
   return [
     "This pull request changes the checks that judge it, so the maintainer " +
@@ -223,13 +259,10 @@ async function judgePullRequest(
   };
 
   const cantRead = (reason: string): number => {
-    // A token that can't be sent as a header is quoted in the error. It is
-    // never empty here: tokenFrom counts an empty one as none.
-    const safe = token === undefined ? reason : reason.replaceAll(token, "***");
     reportFailure(
       ctx,
       "operational",
-      `judge: could not read pull request #${String(number)} from GitHub: ${safe}. ` +
+      `judge: could not read pull request #${String(number)} from GitHub: ${withoutToken(ctx, reason)}. ` +
         "The judge doesn't pass what it hasn't read: run the job again once " +
         "GitHub answers.\n",
     );
@@ -271,8 +304,8 @@ async function runJudge(
   } catch (error) {
     if (ctx.env.GITHUB_ACTIONS === "true") {
       const reason = error instanceof Error ? error.message : String(error);
-      const message = `the judge stopped on an unexpected error: ${reason}`;
-      ctx.stderr.write(formatAnnotation("error", TITLES.operational, message));
+      const summary = `the judge stopped on an unexpected error: ${reason}`;
+      annotate(ctx, "operational", withoutToken(ctx, summary));
     }
     throw error;
   }
