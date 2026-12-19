@@ -18,7 +18,7 @@ import {
   writeBlob,
 } from "../testing/git-commits.ts";
 import { initTestRepo } from "../testing/git-repo.ts";
-import { checkChanges } from "./approval.ts";
+import { checkChanges, reasonsForMaintainerApproval } from "./approval.ts";
 import { changedPaths, readGuardedChanges, stateAt } from "./guarded-states.ts";
 import { MergeRefusal } from "./refusal.ts";
 import { readChanges } from "./manifests.ts";
@@ -104,6 +104,25 @@ void test("paths git would quote are read exactly: non-ASCII, a quote, a tab and
   assert.deepEqual(checkChanges(await readChanges(ctx, base, head, dir)), [
     `${odd}: the "test" script`,
   ]);
+});
+
+void test("an AGENTS.md below a folder git would quote needs the maintainer's yes, and a lookalike doesn't", async (t) => {
+  const { dir, ctx } = repo(t);
+  const rules = ["caf\u00e9", "tab\there", "two\nlines"].map(
+    (folder) => `docs/${folder}/AGENTS.md`,
+  );
+  const base = commitFiles(dir, { "src/a.ts": "a" });
+  const reasons = async (files: readonly string[]) => {
+    const added = Object.fromEntries(files.map((file) => [file, "# Rules\n"]));
+    const head = commitFiles(dir, { "src/a.ts": "a", ...added }, base);
+    return reasonsForMaintainerApproval(
+      await readChanges(ctx, base, head, dir),
+    );
+  };
+  for (const file of rules) {
+    assert.deepEqual(await reasons([file]), [`changes ${file}`]);
+  }
+  assert.deepEqual(await reasons(["docs/caf\u00e9/NOT-AGENTS.md"]), []);
 });
 
 /** A context whose git answers `ls-tree` with `listing` and `cat-file`

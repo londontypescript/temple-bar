@@ -97,6 +97,30 @@ void test("listGitPaths treats a failed git ls-files as an error, never as zero 
   await assert.rejects(listGitPaths(ctx), /not a git repository/);
 });
 
+void test("a file whose name git would quote is listed and counted by its exact name", async () => {
+  const names = [
+    "docs/caf\u00e9.md",
+    "docs/tab\there.md",
+    "docs/two\nlines.md",
+  ];
+  const git = createFakeGit(() => ({
+    code: 0,
+    stdout: names.map((name) => `${name}\0`).join(""),
+    stderr: "",
+  }));
+  const fs = createFakeFs(
+    Object.fromEntries(names.map((name) => [`/repo/${name}`, "1\n2\n"])),
+  );
+  const ctx = createFakeContext({ git, fs });
+
+  assert.deepEqual(
+    await collectLineCounts(ctx),
+    names.map((name) => ({ path: name, lines: 2 })),
+  );
+  // Only -z stops git quoting these names and ending each with a line break.
+  assert.equal(git.calls[0]?.args.includes("-z"), true);
+});
+
 void test("collectLineCounts skips lockfiles, directory entries, and binary files, and counts the rest", async () => {
   const git = createFakeGit(() => ({
     code: 0,
