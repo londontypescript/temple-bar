@@ -18,6 +18,14 @@ function problems(stderr: { lines: string[] }): string[] {
     .map((line) => line.trim());
 }
 
+const RERUN_HINT =
+  'gate: re-run with "Re-run all jobs", not only the failed ones: a split leg\'s parts must all come from one attempt';
+
+/** The output's lines, without its final newline. */
+function outputLines(stderr: { lines: string[] }): string[] {
+  return stderr.lines.join("").trimEnd().split("\n");
+}
+
 interface Outcome {
   name: string;
   status: string;
@@ -54,7 +62,51 @@ void test("verify-parts: each identity field that differs from this run's is mis
       problem,
       `mismatched: packages-a.json (part packages/a): ${field} is ${JSON.stringify(theirs)}, but this run's is ${ours}`,
     );
+    assert.equal(
+      outputLines(stderr).includes(RERUN_HINT),
+      field === "attempt",
+      `${field}: only another attempt is fixed by re-running all jobs`,
+    );
   }
+});
+
+void test("verify-parts: reports from another attempt are refused, ending with one line saying to re-run all jobs", async () => {
+  const leg = await everyPartReported();
+  for (const file of ["repo.json", "packages-a.json"]) {
+    edit(leg.files, file, (report) => {
+      report.attempt = "2";
+    });
+  }
+  // A later problem of another kind mustn't push the hint off the end.
+  edit(leg.files, "root.json", (report) => {
+    report.exitCode = 1;
+  });
+
+  const { code, stderr } = await leg.verify();
+
+  assert.equal(code, 1);
+  assert.deepEqual(problems(stderr), [
+    'mismatched: packages-a.json (part packages/a): attempt is "2", but this run\'s is "1"',
+    'mismatched: repo.json (part repo): attempt is "2", but this run\'s is "1"',
+    "outcome not accepted: root.json (part root): exit code 1",
+  ]);
+  const lines = outputLines(stderr);
+  assert.equal(lines.at(-1), RERUN_HINT);
+  assert.equal(lines.filter((line) => line.includes("Re-run")).length, 1);
+});
+
+void test("verify-parts: matching attempts give no re-run hint, even alongside another refusal", async () => {
+  const passing = await (await everyPartReported()).verify();
+  assert.equal(passing.code, 0);
+  assert.doesNotMatch(passing.stderr.lines.join(""), /Re-run/);
+
+  const leg = await everyPartReported();
+  edit(leg.files, "root.json", (report) => {
+    report.exitCode = 1;
+  });
+  const refused = await leg.verify();
+  assert.equal(refused.code, 1);
+  assert.doesNotMatch(refused.stderr.lines.join(""), /Re-run/);
 });
 
 void test("verify-parts: a non-zero exit code, or any outcome the whole gate counts as failing, is not accepted", async () => {
