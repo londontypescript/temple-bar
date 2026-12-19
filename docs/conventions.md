@@ -23,6 +23,11 @@ AGENTS.md; this file is about the code.
   which the test runner runs once, before the first test file: it starts that
   shell, and closes it after the last. Only an MSYS process of that install
   can hold it, so this one command can't be Node.
+- **Source never names a machine, an account or an install path.** Facts
+  about the environment come from the environment at run time: Git's `sh` is
+  found by asking Git, never by a path. CI's Windows part jobs and
+  `pnpm windows-run` both make that check first
+  (`scripts/windows-run/remote/readiness.ts`).
 - **Seams** between domain logic and git, `gh`, the filesystem, the clock and
   user prompts, so tests can fake them.
 - **Deep modules:** simple interfaces over substantial implementations. Apply
