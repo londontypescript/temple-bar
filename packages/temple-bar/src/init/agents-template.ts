@@ -93,8 +93,8 @@ Before planning or filing an issue, read [docs/planning.md](docs/planning.md).
   Never run \`git worktree add\` or choose a location yourself. If the
   harness can't, ask the user once per session, never offering
   \`git worktree add\` or switching the default-branch checkout as options.
-- **Commit at every point where the checks pass,** and a clean baseline
-  before debugging. Never hold a large uncommitted change.
+- **Commit at every point where the checks pass** (the targeted ones), and
+  a clean baseline before debugging. Never hold a large uncommitted change.
 - **Read history before changing code** (\`git log -S\`, \`git blame\`).
 - **Commit messages and pull request titles** take a conventional prefix
   (\`feat\`, \`fix\`, \`docs\`, \`chore\`) and name the change, in proportion to
@@ -105,9 +105,10 @@ Before planning or filing an issue, read [docs/planning.md](docs/planning.md).
 Before opening a pull request or preparing an admin merge, read
 [docs/pull-requests.md](docs/pull-requests.md).
 
-- **Push once, when finished,** and for anything that needs the user's
-  yes, once they have agreed it. \`pnpm ready\` runs the gate and marks the
-  commit; the \`pre-push\` hook refuses an unmarked one.
+- **Push once, when finished.** Show the user any preview and settle what
+  needs their decision or yes first. Then run \`pnpm ready\` once, on the
+  final clean commit: it runs the gate and marks the commit, and the
+  \`pre-push\` hook refuses any other.
 - **One concern per pull request.** One closing two or more issues, or over
   the size limits, needs a \`One concern:\` line giving a reason that counts.
   The limits default to ${String(DEFAULT_CONFIG.maxPullRequestLines)} source lines, ${String(DEFAULT_CONFIG.maxPullRequestTestLines)} test lines and ${String(DEFAULT_CONFIG.maxPullRequestFiles)} files,
@@ -128,8 +129,8 @@ Before opening a pull request or preparing an admin merge, read
 
 ## Checks and verification
 
-CI runs \`pnpm gate\`: the project's checks and temple-bar's own. The full
-suite runs whatever changed.
+CI runs \`pnpm gate\`, the project's checks and temple-bar's own, in full
+whatever changed. While iterating, run the checks the change needs, not all.
 
 - **The gate's scripts are real:** \`typecheck\`, \`lint\`, \`format:check\` and
   \`test\` run the right commands for this stack, never no-ops.
@@ -189,11 +190,11 @@ Before delegating, or reporting back as a subagent, read
 
 ## Incidents
 
-When something goes wrong (rework, confusion, a rule that made things
-harder or was broken, the user saying twice it's still broken), read
-[docs/incidents.md](docs/incidents.md). Search temple-bar's issues first:
-name a match as the known gap; propose an incident only if none matches.
-File or comment only on the user's yes, never in this repo.
+When temple-bar's rules, checks or tooling caused something to go wrong, or
+could have prevented it (reassess both when the user says twice it's still
+broken), read [docs/incidents.md](docs/incidents.md). Search temple-bar's
+issues first: name a match as the known gap; propose an incident only if none
+matches. File or comment only on the user's yes, never in this repo.
 
 Keep this file within 200 lines and 32 KiB (the gate checks). When it grows
 past them, move this project's own text to docs, never this block.
@@ -222,6 +223,8 @@ export const EARLIER_BLOCK_SHA256: readonly string[] = [
   "dd9862b6e13b50bf8f9f7feab056d72b10cae447b88ff82676ad8b15e076f425",
   // 0.2.0 and 0.2.1 (the same block)
   "945d73cb5dfe857fb5d79f9021730e94795d058413a6284b2dfe10c52c78bc59",
+  // 0.2.2 and 0.3.0 (the same block)
+  "331e45e7615e041c520013de3f2a27d4a367d42864e8499e7d6a93a32db074ae",
 ];
 
 /** The block's text compared without its final newline and with Windows

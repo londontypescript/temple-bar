@@ -20,6 +20,7 @@ import {
 } from "./agents-template.ts";
 import { COMPANION_FILES } from "./companion-docs.ts";
 import { AGENTS_BLOCK_0_2_1 } from "./testing/agents-block-0-2-1.ts";
+import { AGENTS_BLOCK_0_3_0 } from "./testing/agents-block-0-3-0.ts";
 import { AGENTS_MD_0_1_0 } from "./testing/agents-md-0-1-0.ts";
 
 /** Next.js's own AGENTS.md, in the shape it ships: a marked block of its
@@ -298,26 +299,33 @@ void test("our own AGENTS.md as 0.1.0 left it gets the new block in place, our s
   assert.deepEqual(withTempleBarBlock(update.content), { kind: "unchanged" });
 });
 
-void test("an AGENTS.md holding the 0.2.1 block gets today's block in place, the project's text above and below kept byte for byte", () => {
-  const above = "# Agent directives\n\nOur rule first.\n\n";
-  const below = "\n## Our own section\n\nKept, with a trailing space. \n";
-  const upgrade = withTempleBarBlock(`${above}${AGENTS_BLOCK_0_2_1}${below}`);
-  assert.notEqual(
-    upgrade.kind,
-    "refused",
-    upgrade.kind === "refused" ? upgrade.detail : "",
-  );
-  assert.deepEqual(upgrade, {
-    kind: "updated",
-    content: `${above}${templeBarBlock()}${below}`,
+for (const [release, block] of [
+  ["0.2.1", AGENTS_BLOCK_0_2_1],
+  ["0.3.0", AGENTS_BLOCK_0_3_0],
+] as const) {
+  void test(`an AGENTS.md holding the ${release} block gets today's block in place, the project's text above and below kept byte for byte`, () => {
+    const above = "# Agent directives\n\nOur rule first.\n\n";
+    const below = "\n## Our own section\n\nKept, with a trailing space. \n";
+    const upgrade = withTempleBarBlock(`${above}${block}${below}`);
+    assert.notEqual(
+      upgrade.kind,
+      "refused",
+      upgrade.kind === "refused" ? upgrade.detail : "",
+    );
+    assert.deepEqual(upgrade, {
+      kind: "updated",
+      content: `${above}${templeBarBlock()}${below}`,
+    });
+    assert.deepEqual(withTempleBarBlock(upgrade.content), {
+      kind: "unchanged",
+    });
   });
-  assert.deepEqual(withTempleBarBlock(upgrade.content), { kind: "unchanged" });
-});
+}
 
 // The gate requires this exact block in every repo from the next pin bump,
 // so a change to it must be deliberate and update this hash.
 const APPROVED_BLOCK_SHA256 =
-  "331e45e7615e041c520013de3f2a27d4a367d42864e8499e7d6a93a32db074ae";
+  "0b56f0dabc2ba1a71a8cecf60fcec206d9e890d86657528e4c35be5085113694";
 
 void test("the block is exactly the approved text", () => {
   assert.equal(
@@ -331,17 +339,17 @@ void test("the block is exactly the approved text", () => {
 // a change to one must be deliberate and update its hash here.
 const APPROVED_COMPANION_SHA256: Readonly<Record<string, string>> = {
   "docs/agents-rationale.md":
-    "4697729f3858e1e1b908e3ef68387d57423ed68ab3ab0f9e8c30f67d99b1d520",
+    "1a4f3d3171998736f9260e6cdc12056d3bd93c53a78111c6b3a7713493d39291",
   "docs/phase-boundaries.md":
     "83cf7056b33c0bfeef32f6bc8c923d42b2fe2e250c42c255cbda8b4eb27e0149",
   "docs/planning.md":
-    "664be6f35c101086696802793f5b7c57923385144f518044a8d7a54a7edb1b5f",
+    "53d0d546b8fb7eaae0c201c886f9b8c38cb973e0d1fe85517f1e630d01ff7a9b",
   "docs/pull-requests.md":
     "7cb9be75e273615924455c4b7d7ec2e351fc6ea754ae1ce947ca5fc57664b4e7",
   "docs/delegation.md":
-    "0e5cff9bdc35a0eb0d4c6ea33f67aeb881a17e73ac8d5743c97fe7505a5a20a9",
+    "0c08479a354b551536493a34ff109c28baf8dd4b50f6ee6f09d7f3aa883133be",
   "docs/incidents.md":
-    "074c3b80e20eb0281ae76c17ff83b45ff49fd4e2afa3e7756015918ae9501467",
+    "96cd3923b1ab637e0f913eb67e2cbe5c068fe31b1bac23ad97a509a412db944f",
 };
 
 for (const [docPath, approved] of Object.entries(APPROVED_COMPANION_SHA256)) {
