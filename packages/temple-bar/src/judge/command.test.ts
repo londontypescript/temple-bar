@@ -327,6 +327,11 @@ void test("judge: a token GitHub's answer quotes back is never printed", async (
   assert.equal(await judgeCommand.run([], ctx), 1);
   assert.match(stderr.lines.join(""), /"Bearer \*\*\*" is an invalid/);
   assert.doesNotMatch(stderr.lines.join(""), /t0ken/);
+  // An empty token is no token, never text to replace everywhere.
+  stderr.lines.length = 0;
+  const env = { ...ctx.env, GITHUB_ACTIONS: "", GH_TOKEN: "" };
+  assert.equal(await judgeCommand.run([], { ...ctx, env }), 1);
+  assert.doesNotMatch(stderr.lines.join(""), /\*\*\*/);
 });
 
 void test("judge: outside Actions a failure prints no annotation", async (t) => {

@@ -197,3 +197,24 @@ void test(
     );
   },
 );
+
+void test(
+  "packed judge in Actions: an event file it can't read is annotated, and the error still ends the run",
+  TIMEOUT,
+  async () => {
+    assert.ok(project, "the project was not set up");
+    // A folder is there but can't be read as a file, on every system.
+    const { result, annotations } = await judge([], {
+      GITHUB_EVENT_PATH: project.cwd,
+    });
+    assert.equal(result.code, 1, describe(result));
+    assert.equal(annotations.length, 1, describe(result));
+    assert.match(
+      annotations[0] ?? "",
+      /^::error title=Judge could not do its work::the judge stopped on an unexpected error: EISDIR/,
+    );
+    // Node's own report of the error, as before.
+    assert.match(result.stderr, /^.*Error: EISDIR.*$/m);
+    assert.match(result.stderr, /^Node\.js v/m);
+  },
+);

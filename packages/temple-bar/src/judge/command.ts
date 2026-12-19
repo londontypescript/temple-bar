@@ -14,6 +14,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { formatAnnotation } from "../annotation.ts";
 import type { Context } from "../context.ts";
 import type { CommandEntry } from "../registry.ts";
 import { checkOrigin } from "../init/requirements.ts";
@@ -144,24 +145,12 @@ function whatItDoes(catalog: CatalogCounts | undefined): string {
 }
 
 /** Each kind of failure has a title of its own, so a change that waits for
- * the maintainer never looks like a judge that is broken. Fixed text only: a
- * title ends at the first comma or colon, which the escaping below leaves
- * alone. */
+ * the maintainer never looks like a judge that is broken. */
 const TITLES = {
   referred: "Judge refers this change to the maintainer",
   operational: "Judge could not do its work",
   usage: "Judge was started the wrong way",
 } as const;
-
-/** One error annotation, which GitHub takes from a single line of output,
- * with %, CR and LF escaped. */
-function formatAnnotation(title: string, message: string): string {
-  const escaped = message
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
-  return `::error title=${title}::${escaped}\n`;
-}
 
 /** The text as it is, but never obeyed. GitHub runs a line of output that
  * starts with `::` or holds `##[` as a command, and a pull request chooses
@@ -189,7 +178,7 @@ function reportFailure(
     ctx.stderr.write(log);
     return;
   }
-  ctx.stderr.write(formatAnnotation(TITLES[kind], summary));
+  ctx.stderr.write(formatAnnotation("error", TITLES[kind], summary));
   ctx.stderr.write(withCommandsOff(log));
 }
 
@@ -203,7 +192,7 @@ function summariseCheckChanges(findings: readonly string[]): string {
   ].join("\n");
 }
 
-async function runJudge(
+async function judgePullRequest(
   args: readonly string[],
   ctx: Context,
 ): Promise<number> {
@@ -234,7 +223,8 @@ async function runJudge(
   };
 
   const cantRead = (reason: string): number => {
-    // A token that can't be sent as a header is quoted in the error.
+    // A token that can't be sent as a header is quoted in the error. It is
+    // never empty here: tokenFrom counts an empty one as none.
     const safe = token === undefined ? reason : reason.replaceAll(token, "***");
     reportFailure(
       ctx,
@@ -267,6 +257,25 @@ async function runJudge(
       `(its head ${headSha.slice(0, 7)} compared with ${baseRef} at ${baseSha.slice(0, 7)}).\n`,
   );
   return 0;
+}
+
+/** An error nothing below expects, such as an event file that can't be read,
+ * still ends the run the way it always has, with Node printing it. In
+ * Actions it is annotated first, like every other failure. */
+async function runJudge(
+  args: readonly string[],
+  ctx: Context,
+): Promise<number> {
+  try {
+    return await judgePullRequest(args, ctx);
+  } catch (error) {
+    if (ctx.env.GITHUB_ACTIONS === "true") {
+      const reason = error instanceof Error ? error.message : String(error);
+      const message = `the judge stopped on an unexpected error: ${reason}`;
+      ctx.stderr.write(formatAnnotation("error", TITLES.operational, message));
+    }
+    throw error;
+  }
 }
 
 export const judgeCommand: CommandEntry = {
