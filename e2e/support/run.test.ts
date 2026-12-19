@@ -226,11 +226,11 @@ void test(
     // The holder is out of a group stop's reach, so the output stays open
     // after the command is killed, well past a close grace this short.
     const { error } = await fails("new-group", "stays", {
-      deadline: 5_000,
+      deadline: 10_000,
       closeGrace: 100,
     });
     assert.ok(error instanceof StepTimedOut, String(error));
-    assert.match(error.message, /^the step: did not finish within 5 s; /);
+    assert.match(error.message, /^the step: did not finish within 10 s; /);
     if (!WINDOWS)
       assert.match(error.message, /; its output was still open 5 s after /);
     const failures = log.mock.calls
