@@ -386,7 +386,7 @@ void test("tree guard: settling never throws, and a second call returns the firs
     git: {
       run: (args, cwd) =>
         broken
-          ? Promise.reject(new Error("no git\ngate: passed"))
+          ? Promise.reject(new Error("no git\n##[error]x"))
           : ctx.git.run(args, cwd),
     },
   });
@@ -394,6 +394,6 @@ void test("tree guard: settling never throws, and a second call returns the firs
   assert.equal((await breaking.settle())?.detail, "could not be read again");
   assert.equal(
     said[1],
-    `${UNREADABLE_AGAIN}  "Error: no git\\ngate: passed"\n`,
+    `${UNREADABLE_AGAIN}  "Error: no git\\n#\\u0023[error]x"\n`,
   );
 });
