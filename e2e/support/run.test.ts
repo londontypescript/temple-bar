@@ -22,6 +22,9 @@ import {
 } from "./run.ts";
 
 const WINDOWS = process.platform === "win32";
+/** Twice as long as any process here lives by itself, so a stop that never
+ * comes fails a test with its own message, not by this limit. */
+const LIMITED = { timeout: 120_000 };
 
 // Says its pid and holds its output open until the stop file appears. It ends
 // itself after a minute, so a stop that regresses can't leave it for good,
@@ -119,7 +122,7 @@ function signals(t: TestContext): () => unknown[][] {
 
 void test(
   "a command past its deadline fails naming its step, command and output so far, and leaves nothing running",
-  { timeout: 60_000 },
+  LIMITED,
   async (t) => {
     const { fails, dir } = world(t);
     // Long enough for a loaded runner to start both processes first.
@@ -139,7 +142,7 @@ void test(
 
 void test(
   "a command that exits, leaving a child that holds its output, fails saying it exited",
-  { timeout: 60_000 },
+  LIMITED,
   async (t) => {
     const { fails } = world(t);
     const sent = signals(t);
@@ -168,7 +171,7 @@ void test(
 void test(
   "a process group that was empty when its command exited is never signalled",
   {
-    timeout: 60_000,
+    ...LIMITED,
     skip: WINDOWS && "Windows has no process groups",
   },
   async (t) => {
@@ -194,7 +197,7 @@ void test(
 
 void test(
   "output that closes within the grace is returned whole",
-  { timeout: 60_000 },
+  LIMITED,
   async (t) => {
     const { dir, script } = world(t);
     const last = script(
@@ -216,7 +219,7 @@ void test(
 
 void test(
   "a command that exits while its stop is settling fails once, about its deadline",
-  { timeout: 60_000 },
+  LIMITED,
   async (t) => {
     const { fails } = world(t);
     const log = t.mock.method(process.stderr, "write");
@@ -259,7 +262,7 @@ console.log("lived on, exit " + result.code);
 `;
 
 const CLEANS_UP = {
-  timeout: 60_000,
+  ...LIMITED,
   skip:
     WINDOWS &&
     "a command leads no process group on Windows, so there is nothing to clean up by",
