@@ -101,6 +101,11 @@ function mismatches(own: Identity, { file, report }: Found): string[] {
   );
 }
 
+/** Names GitHub's own button: its neighbour, "Re-run failed jobs", keeps the
+ * passing parts' old reports, so it can never clear an attempt mismatch. */
+const RERUN_HINT =
+  'gate: re-run with "Re-run all jobs", not only the failed ones: a split leg\'s parts must all come from one attempt';
+
 /** Whether the whole gate would have accepted what the report says. */
 function notAccepted({ file, report }: Found): string[] {
   const where = `${file} (part ${report.part})`;
@@ -197,10 +202,15 @@ export async function verifyParts(
   }
 
   if (problems.length > 0) {
+    const staleAttempt = found.some(
+      ({ report }) =>
+        parts.includes(report.part) && report.attempt !== own.attempt,
+    );
     ctx.stderr.write(
       [
         `gate: the parts' reports in ${options.folder} don't add up to a passing gate:`,
         ...problems.map((problem) => `  ${problem}`),
+        ...(staleAttempt ? [RERUN_HINT] : []),
         "",
       ].join("\n"),
     );
