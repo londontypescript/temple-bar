@@ -1,7 +1,6 @@
 // Runs a command asynchronously and collects its output. Async on purpose:
 // the local registry (registry.ts) is served from this same process, so a
-// blocking spawnSync would stop it answering the package manager it's
-// waiting on.
+// blocking call would stop it answering the package manager it's waiting on.
 //
 // npm, pnpm and npx are `.cmd` shims on Windows, which only start through a
 // shell. Test-only code with arguments the test itself builds, so each one

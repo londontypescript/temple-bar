@@ -21,7 +21,7 @@ import path from "node:path";
 // also answers the paths they read (no query, no `ref`). Node resolves the
 // first argument to an absolute path (it takes it for a script), so only
 // its basename is the subcommand.
-const MAIN_RULES = JSON.stringify([
+export const MAIN_RULES = JSON.stringify([
   { type: "deletion" },
   { type: "non_fast_forward" },
   {
@@ -95,6 +95,10 @@ export function createFakeGh(
   return {
     ...env,
     [pathKey]: `${binDir}${path.delimiter}${env[pathKey] ?? ""}`,
+    // Setup also asks real git about origin's HEAD, which the fake can't
+    // answer. An SSH connection has no time limit of its own, so it fails at
+    // once here, even on a machine with working GitHub credentials.
+    GIT_SSH_COMMAND: "false",
     // NODE_OPTIONS reads a backslash inside quotes as an escape, which would
     // eat every separator in a Windows path; Node takes forward slashes.
     NODE_OPTIONS:

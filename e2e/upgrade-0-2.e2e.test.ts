@@ -38,12 +38,19 @@ before(async () => {
     mkdtempSync(path.join(tmpdir(), "temple-bar-upgrade-0-2-")),
   );
   env = upgradeEnv(workDir);
-  packed = await packedTarball(workDir, env);
+  packed = await packedTarball(workDir);
   published = await publishedTarball(workDir, "0.2.1");
 });
 
 after(() => {
-  if (workDir !== "") rmSync(workDir, { recursive: true, force: true });
+  if (workDir === "") return;
+  // Windows can keep a stopped command's folder busy for a moment.
+  rmSync(workDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 });
 
 const setup = (dir: string) => upgradeSetup(dir, env);

@@ -3,7 +3,6 @@
 // GitHub answers separate from the machine running the suite.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -35,8 +34,8 @@ import {
   JUDGE_WORKFLOW_PATH,
   judgeWorkflow,
 } from "../../packages/temple-bar/src/judge/workflow.ts";
-import { initTestRepo } from "../../packages/temple-bar/src/testing/git-repo.ts";
 import { createFakeGh } from "./fake-gh.ts";
+import { initRepo } from "./repo.ts";
 import { describe, run, type RunOptions, type RunResult } from "./run.ts";
 
 export function scaffoldEnv(
@@ -59,9 +58,6 @@ export function scaffoldEnv(
     // would replace them, and affect the later fixtures too.
     env[`${prefix}verify_deps_before_run`] = "false";
   }
-  // Setup also asks real git about origin/HEAD; fake gh cannot answer it.
-  // Fail immediately even on a machine with working GitHub SSH credentials.
-  env.GIT_SSH_COMMAND = "false";
   return env;
 }
 
@@ -81,7 +77,7 @@ export async function makeScaffoldProject(
 ): Promise<RunOptions> {
   const cwd = path.join(workDir, fixture.name);
   mkdirSync(cwd);
-  initTestRepo(cwd);
+  await initRepo(cwd);
   for (const [relative, content] of Object.entries(fixture.files)) {
     const file = path.join(cwd, relative);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -101,11 +97,15 @@ export async function makeScaffoldProject(
         { cause: error },
       );
     }
-    const oid = execFileSync("git", ["hash-object", "-w", "--stdin"], {
-      ...options,
-      input: target,
-      encoding: "utf8",
-    }).trim();
+    // A link's content is its target, which git is given in a file kept
+    // outside the project, to be read byte for byte.
+    const content = path.join(workDir, `${fixture.name}-link-target`);
+    writeFileSync(content, target);
+    const hashed = await git(
+      ["hash-object", "-w", "--no-filters", content],
+      options,
+    );
+    const oid = hashed.stdout.trim();
     await git(
       ["update-index", "--add", "--cacheinfo", `120000,${oid},${relative}`],
       options,

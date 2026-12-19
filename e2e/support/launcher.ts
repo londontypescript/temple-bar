@@ -16,10 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { initTestRepo } from "../../packages/temple-bar/src/testing/git-repo.ts";
 import { environments } from "../../scripts/scaffold-check/environment.ts";
 import { packBoth, type Tarballs } from "./pack.ts";
 import { serveTarball, type LocalRegistry } from "./registry.ts";
+import { initRepo } from "./repo.ts";
 import { describe, run, type RunOptions, type RunResult } from "./run.ts";
 
 export interface PackedLauncher {
@@ -112,7 +112,7 @@ export async function makeProject(
 ): Promise<RunOptions> {
   const cwd = path.join(launcher.folder, name);
   mkdirSync(cwd);
-  initTestRepo(cwd);
+  await initRepo(cwd);
   for (const [relative, contents] of Object.entries(files)) {
     const target = path.join(cwd, relative);
     mkdirSync(path.dirname(target), { recursive: true });

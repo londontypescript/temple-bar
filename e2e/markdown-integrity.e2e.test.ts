@@ -1,4 +1,4 @@
-// Mandatory Markdown integrity through a fresh pack:local artifact installed
+// Mandatory Markdown integrity through a freshly packed artifact installed
 // normally in a documentation project. Framework instructions remain intact.
 import assert from "node:assert/strict";
 import {
@@ -11,14 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
 import { next } from "../packages/temple-bar/src/init/testing/scaffolds/next.ts";
-import { initTestRepo } from "../packages/temple-bar/src/testing/git-repo.ts";
 import { createFakeGh } from "./support/fake-gh.ts";
+import { packBoth } from "./support/pack.ts";
+import { initRepo } from "./support/repo.ts";
 import { describe, run } from "./support/run.ts";
 
-const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const README = [
   "## Documentation!",
   "",
@@ -71,7 +70,6 @@ void test(
         ),
       ),
     );
-    env.GIT_SSH_COMMAND = "false";
     const options = { cwd: dir, env };
     const write = (name: string, content: string) => {
       const file = path.join(dir, name);
@@ -80,20 +78,9 @@ void test(
     };
     const gate = () => run("pnpm", ["run", "gate"], options);
     try {
-      const pack = await run(
-        "pnpm",
-        ["run", "pack:local", path.join(workDir, "pack")],
-        { cwd: repoRoot, env },
-      );
-      assert.equal(pack.code, 0, describe(pack));
-      const manifest = JSON.parse(
-        readFileSync(
-          path.join(workDir, "pack", "stage", "temple-bar", "package.json"),
-          "utf8",
-        ),
-      ) as { version: string };
+      const { templeBar } = await packBoth(path.join(workDir, "pack"));
       mkdirSync(dir);
-      initTestRepo(dir);
+      await initRepo(dir);
       write(".gitignore", "node_modules/\n");
       write(
         "package.json",
@@ -122,15 +109,9 @@ void test(
         const result = await run("git", args, options);
         assert.equal(result.code, 0, describe(result));
       }
-      const tarball = path.join(
-        workDir,
-        "pack",
-        "tarballs",
-        `londontypescript-temple-bar-${manifest.version}.tgz`,
-      );
       const install = await run(
         "pnpm",
-        ["add", "-D", "--save-exact", tarball],
+        ["add", "-D", "--save-exact", templeBar],
         options,
       );
       assert.equal(install.code, 0, describe(install));
