@@ -47,13 +47,15 @@ setTimeout(() => process.exit(), 60000);
 
 // Starts a holder with its own output for each group named, the command's own
 // or a new one, then exits at once or stays. Holders run outside the test's
-// folder, which Windows couldn't delete under them.
+// folder, which Windows couldn't delete under them. There, a child
+// that Node didn't start detached is killed when Node exits, so a holder that
+// must outlive its command is detached.
 const COMMAND = `
 const { spawn } = require("node:child_process");
 const [holder, stop, groups, then] = process.argv.slice(2);
 const started = groups.split("+").map((group) => spawn(process.execPath, [holder, stop], {
   cwd: require("node:path").dirname(process.execPath),
-  detached: group === "new-group",
+  detached: group === "new-group" || (process.platform === "win32" && then === "exits"),
   stdio: ["ignore", "inherit", "inherit"],
   windowsHide: true,
 }).pid);
@@ -288,8 +290,10 @@ for (const [when, ms] of [
       );
       const first = script(
         "first.cjs",
+        // Detached on Windows, as in COMMAND, or it would end with this one.
         `console.log("first");
-        require("node:child_process").spawn(process.execPath, process.argv.slice(2), { stdio: "inherit" }).unref();`,
+        const options = { detached: process.platform === "win32", stdio: "inherit", windowsHide: true };
+        require("node:child_process").spawn(process.execPath, process.argv.slice(2), options).unref();`,
       );
       const began = Date.now();
       const result = await run(process.execPath, [first, last, String(ms)], {
