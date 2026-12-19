@@ -31,6 +31,9 @@ export interface FakeFs extends FsSeam {
   readonly linkTargets: Map<string, string>;
   readonly directories: Set<string>;
   readonly classificationErrors: Map<string, Error>;
+  /** Files that can't be executed. Every other file can be, as hooks are
+   * once installed, so only a test about permissions has to name any. */
+  readonly notExecutable: Set<string>;
   /** What realpath answers for a path; any other existing path resolves to
    * itself, normalised, and a missing one rejects like ENOENT. */
   readonly realpaths: Map<string, string>;
@@ -109,6 +112,7 @@ export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
   const linkTargets = new StampedMap();
   const directories = new PathSet();
   const classificationErrors = new Map<string, Error>();
+  const notExecutable = new PathSet();
   const realpaths = new PathMap();
   const realpathErrors = new Map<string, Error>();
   const stampErrors = new Map<string, Error>();
@@ -142,6 +146,7 @@ export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
     linkTargets,
     directories,
     classificationErrors,
+    notExecutable,
     realpaths,
     realpathErrors,
     stampErrors,
@@ -237,6 +242,11 @@ export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
     },
     chmod() {
       return Promise.resolve();
+    },
+    isExecutable(path) {
+      const target = linkTargets.get(path);
+      const file = target === undefined ? path : linkedPath(path, target);
+      return Promise.resolve(files.has(file) && !notExecutable.has(file));
     },
     copyNew(from, to) {
       const content = files.get(from);

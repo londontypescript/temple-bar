@@ -37,15 +37,16 @@ function setUpRepo(
   );
   change(files);
   const stderr = createFakeWriter();
+  const fs = createFakeFs(Object.fromEntries(files));
   const ctx = createFakeContext({
     git: createFakeGit((args, cwd) => {
       const answer = git(args);
       return answer ?? withCoreGit(() => NOTHING)(args, cwd);
     }),
-    fs: createFakeFs(Object.fromEntries(files)),
+    fs,
     stderr,
   });
-  return { ctx, stderr };
+  return { ctx, stderr, fs };
 }
 
 void test("a repo with everything setup installs has no core problems", async () => {
@@ -77,6 +78,58 @@ void test("an edited hook is caught by its hash, not only a deleted one", async 
     ["the pre-commit hook differs from the one temple-bar installs"],
   );
   assert.match(problems[0]?.fix ?? "", /^delete .*pre-commit, then run/);
+});
+
+const HOOKS = path.join("/repo", ".git", "hooks");
+
+void test("a hook with the right bytes that can't be executed fails, with the install that restores it", async () => {
+  for (const platform of ["darwin", "linux"] as const) {
+    const { ctx, fs } = setUpRepo();
+    fs.notExecutable.add(path.join(HOOKS, "reference-transaction"));
+    assert.deepEqual(await findCoreProblems(ctx, platform), [
+      {
+        problem:
+          "the reference-transaction hook isn't executable, so git skips it",
+        fix: "run `pnpm exec temple-bar hook install` to make it executable again",
+      },
+    ]);
+  }
+});
+
+void test("Windows has no executable bit, so a hook there is judged by its bytes alone", async () => {
+  const { ctx, fs } = setUpRepo();
+  const hook = path.join(HOOKS, "pre-commit");
+  fs.notExecutable.add(hook);
+  assert.deepEqual(await findCoreProblems(ctx, "win32"), []);
+  fs.files.set(hook, `${fs.files.get(hook) ?? ""}exit 0\n`);
+  assert.deepEqual(
+    (await findCoreProblems(ctx, "win32")).map((p) => p.problem),
+    ["the pre-commit hook differs from the one temple-bar installs"],
+  );
+});
+
+void test("an edited hook that can't be executed either is one problem naming both", async () => {
+  const { ctx, fs } = setUpRepo();
+  const hook = path.join(HOOKS, "pre-commit");
+  fs.files.set(hook, `${fs.files.get(hook) ?? ""}exit 0\n`);
+  fs.notExecutable.add(hook);
+  assert.deepEqual(await findCoreProblems(ctx, "linux"), [
+    {
+      problem:
+        "the pre-commit hook differs from the one temple-bar installs, and isn't executable, so git skips it",
+      fix: `delete ${hook}, then run \`pnpm exec temple-bar hook install\` to write it again`,
+    },
+  ]);
+});
+
+void test("a missing hook is only missing, not also without its executable bit", async () => {
+  const { ctx } = setUpRepo((files) => {
+    files.delete(path.join(HOOKS, "pre-push"));
+  });
+  assert.deepEqual(
+    (await findCoreProblems(ctx, "linux")).map((p) => p.problem),
+    ["the pre-push hook is missing"],
+  );
 });
 
 void test("hooks are read from git's shared folder, which a worktree names absolutely", async () => {

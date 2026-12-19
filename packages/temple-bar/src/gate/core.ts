@@ -7,7 +7,8 @@
 // What setup installs, and how each piece is checked:
 // - the hook shims in git's shared hooks folder: present, and byte for byte
 //   the shims this temple-bar ships (compared by SHA-256), so an edited shim
-//   fails as surely as a deleted one;
+//   fails as surely as a deleted one; and executable, except on Windows,
+//   because git skips a hook that isn't;
 // - git config: no `core.hooksPath` anywhere (while it is set, git runs no
 //   hook from the shared folder) and `pull.ff` set to `only`;
 // - .gitignore with every line setup keeps there, and the `prepare`,
@@ -41,6 +42,7 @@ import {
   RESTORE_BLOCK,
 } from "../init/agents-template.ts";
 import { GITIGNORE_LINES } from "../init/files.ts";
+import { classifyDiskTarget } from "../init/write-target.ts";
 import {
   GATE_SCRIPT,
   isTempleBarPrepare,
@@ -94,7 +96,26 @@ async function readGitConfig(
   return result.code === 0 ? result.stdout.trim() : undefined;
 }
 
-async function checkHooks(ctx: Context): Promise<CoreProblem[]> {
+/** What puts back the executable bit of a hook whose bytes are right. The
+ * install does, except through a link (the hook itself or the hooks folder):
+ * it refuses to write there, so the file the link leads to needs chmod. */
+async function executableFix(
+  ctx: Context,
+  gitDir: string,
+  name: string,
+): Promise<string> {
+  const target = await classifyDiskTarget(ctx, gitDir, `hooks/${name}`);
+  if (target.kind === "file") {
+    return `run \`${HOOK_INSTALL}\` to make it executable again`;
+  }
+  const quoted = path.join(gitDir, "hooks", name).replaceAll("'", "'\\''");
+  return `run \`chmod a+x '${quoted}'\``;
+}
+
+async function checkHooks(
+  ctx: Context,
+  platform: NodeJS.Platform,
+): Promise<CoreProblem[]> {
   const result = await ctx.git.run(["rev-parse", "--git-common-dir"], ctx.cwd);
   if (result.code !== 0) {
     return [
@@ -106,23 +127,39 @@ async function checkHooks(ctx: Context): Promise<CoreProblem[]> {
   }
   // Relative (".git") in the main worktree, absolute in any other.
   const dir = result.stdout.trim();
-  const hooksDir = path.join(
-    path.isAbsolute(dir) ? dir : path.join(ctx.cwd, dir),
-    "hooks",
-  );
+  const gitDir = path.isAbsolute(dir) ? dir : path.join(ctx.cwd, dir);
+  const hooksDir = path.join(gitDir, "hooks");
 
   const problems: CoreProblem[] = [];
   for (const [name, content] of Object.entries(INSTALLED_SHIMS)) {
-    const installed = await ctx.fs.readText(path.join(hooksDir, name));
+    const file = path.join(hooksDir, name);
+    const installed = await ctx.fs.readText(file);
     if (installed === undefined) {
       problems.push({
         problem: `the ${name} hook is missing`,
         fix: `run \`${HOOK_INSTALL}\` to put it back`,
       });
-    } else if (sha256(installed) !== sha256(content)) {
+      continue;
+    }
+    // Windows has no executable bit, and git there runs a hook without one,
+    // so there is nothing to check.
+    const skipped =
+      platform !== "win32" && !(await ctx.fs.isExecutable(file))
+        ? "isn't executable, so git skips it"
+        : undefined;
+    if (sha256(installed) !== sha256(content)) {
+      // One fix for both: the install leaves an edited hook as it is, its
+      // permissions included, but writes a deleted one executable.
       problems.push({
-        problem: `the ${name} hook differs from the one temple-bar installs`,
-        fix: `delete ${path.join(hooksDir, name)}, then run \`${HOOK_INSTALL}\` to write it again`,
+        problem:
+          `the ${name} hook differs from the one temple-bar installs` +
+          (skipped === undefined ? "" : `, and ${skipped}`),
+        fix: `delete ${file}, then run \`${HOOK_INSTALL}\` to write it again`,
+      });
+    } else if (skipped !== undefined) {
+      problems.push({
+        problem: `the ${name} hook ${skipped}`,
+        fix: await executableFix(ctx, gitDir, name),
       });
     }
   }
@@ -253,10 +290,14 @@ async function checkScripts(ctx: Context): Promise<CoreProblem[]> {
   return problems;
 }
 
-/** Every way the installed core differs from what setup installs. */
-export async function findCoreProblems(ctx: Context): Promise<CoreProblem[]> {
+/** Every way the installed core differs from what setup installs. The
+ * platform is a parameter so tests can check each system's rules anywhere. */
+export async function findCoreProblems(
+  ctx: Context,
+  platform: NodeJS.Platform = process.platform,
+): Promise<CoreProblem[]> {
   return [
-    ...(await checkHooks(ctx)),
+    ...(await checkHooks(ctx, platform)),
     ...(await checkGitConfig(ctx)),
     ...(await checkGitignore(ctx)),
     ...(await checkScripts(ctx)),
