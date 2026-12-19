@@ -52,8 +52,16 @@ function gitListing(files: Record<string, FakeFile>): {
   lines: string[];
 } {
   const dir = mkdtempSync(path.join(tmpdir(), "fake-git-objects-"));
+  // The one e2e command not started with run(), which gives it no input:
+  // local git plumbing, with a limit of its own.
   const git = (args: string[], input?: string) =>
-    execFileSync("git", args, { cwd: dir, input, encoding: "utf8" }).trim();
+    execFileSync("git", args, {
+      cwd: dir,
+      input,
+      encoding: "utf8",
+      timeout: 60_000,
+      killSignal: "SIGKILL",
+    }).trim();
   try {
     git(["init", "-q"]);
     for (const [filePath, file] of Object.entries(files)) {

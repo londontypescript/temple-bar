@@ -26,11 +26,11 @@ import {
   GATE_WORKFLOW_PATH,
   gateWorkflow,
 } from "../packages/temple-bar/src/init/workflows.ts";
-import { initTestRepo } from "../packages/temple-bar/src/testing/git-repo.ts";
 import { createFakeGh } from "./support/fake-gh.ts";
 import { serveFakeGithubApi } from "./support/fake-github-api.ts";
 import { packBoth, type Tarballs } from "./support/pack.ts";
 import { serveTarball, type LocalRegistry } from "./support/registry.ts";
+import { initRepo } from "./support/repo.ts";
 import { describe, run, type RunResult } from "./support/run.ts";
 
 const PACKAGE_NAME = "@londontypescript/temple-bar";
@@ -77,12 +77,13 @@ after(async () => {
 });
 
 /** A project with one commit on main, node_modules ignored, and a GitHub
- * origin (never contacted: the fake gh answers for GitHub). */
+ * origin, never contacted: the fake gh answers for GitHub, and its
+ * environment keeps git from connecting over SSH. */
 async function makeProject(name: string): Promise<string> {
   const dir = path.join(workDir, name);
   const git = (args: string[]) => run("git", args, { cwd: dir, env: baseEnv });
   mkdirSync(dir);
-  initTestRepo(dir);
+  await initRepo(dir);
   writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
   writeFileSync(path.join(dir, "README.md"), "# widgets\n");
   await git(["add", "-A"]);

@@ -1,4 +1,12 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+
+import {
+  hasMembers,
+  seconds,
+  stopTree,
+  type StopOutcome,
+  type Taskkill,
+} from "./stop-tree.ts";
 
 export interface Command {
   readonly command: string;
@@ -47,13 +55,6 @@ export interface Limits {
 
 const LIMITS: Limits = { stop: 15_000, afterStop: 5_000, closeGrace: 5_000 };
 
-interface StopOutcome {
-  readonly stopped: boolean;
-  readonly detail: string;
-}
-
-const seconds = (ms: number) => `${String(Math.round(ms / 100) / 10)} s`;
-
 /** Runs one command with a deadline, keeping the last 64 KiB of both streams
  * in arrival order.
  *
@@ -61,12 +62,14 @@ const seconds = (ms: number) => `${String(Math.round(ms / 100) / 10)} s`;
  * On POSIX the command leads its own process group, and SIGKILL goes to the
  * group; a descendant that starts its own session escapes it. On Windows
  * `taskkill /T` stops the tree, but it can be refused (a standard account
- * signed in over SSH is), and a pid can be reused once its process has gone,
- * so nothing is stopped by pid after the command has exited. */
+ * signed in over SSH is). A number can be reused once what it named has gone,
+ * so after the command has exited nothing is stopped on Windows, and on POSIX
+ * only a group that still had members at the exit. */
 export function createRunner(
   platform: NodeJS.Platform,
   launch: typeof spawn = spawn,
   limits: Limits = LIMITS,
+  taskkill?: Taskkill,
 ): Runner {
   return (request) =>
     new Promise((resolve, reject) => {
@@ -98,15 +101,15 @@ export function createRunner(
       let timedOut = false;
       let interrupted = false;
       let exited = false;
+      // Once it has exited, whether its number may be another's by now.
+      let outOfReach = false;
       let closed = false;
       let settled = false;
       let exitCode: number | null = null;
       // Set when a command exits but something it started keeps its output
       // open: the result is untrustworthy even once that process is stopped.
-      let leftoverProblem: string | undefined;
-      let stopping: Promise<void> | undefined;
+      let leftover = false;
       let stopOutcome: StopOutcome | undefined;
-      let killer: ChildProcess | undefined;
       const problems: string[] = [];
       const timers = new Set<NodeJS.Timeout>();
       const after = (ms: number, action: () => void) => {
@@ -130,10 +133,13 @@ export function createRunner(
       const settle = (problem?: string) => {
         if (settled) return;
         settled = true;
-        if (leftoverProblem !== undefined) problems.push(leftoverProblem);
+        if (leftover)
+          problems.push("it exited but left a process holding its output");
+        // Only what the stop says it did. After a leftover even a stop that
+        // worked is told, since the failure is about that process.
+        if (stopOutcome && (leftover || !stopOutcome.stopped))
+          problems.push(stopOutcome.detail);
         if (problem !== undefined) problems.push(problem);
-        if (stopOutcome?.stopped === false)
-          problems.unshift(stopOutcome.detail);
         for (const timer of timers) clearTimeout(timer);
         timers.clear();
         request.signal?.removeEventListener("abort", abort);
@@ -144,10 +150,6 @@ export function createRunner(
         // A process that couldn't be stopped is let go, not waited on: the
         // failure below names it, and the check stops.
         if (!exited) child.unref();
-        if (killer?.exitCode === null) {
-          killer.kill();
-          killer.unref();
-        }
         if (interrupted) {
           reject(
             new Interrupted(
@@ -173,87 +175,30 @@ export function createRunner(
         }
       };
 
-      const stopTree = (): Promise<StopOutcome> => {
-        const pid = child.pid;
-        if (pid === undefined)
-          return Promise.resolve({ stopped: true, detail: "it never started" });
-        if (!windows) {
-          try {
-            process.kill(-pid, "SIGKILL");
-            return Promise.resolve({
-              stopped: true,
-              detail: "sent SIGKILL to its process group",
-            });
-          } catch (error) {
-            return Promise.resolve(
-              (error as NodeJS.ErrnoException).code === "ESRCH"
-                ? {
-                    stopped: true,
-                    detail: "its process group had already ended",
-                  }
-                : {
-                    stopped: false,
-                    detail: `could not signal its process group: ${String(error)}`,
-                  },
-            );
-          }
-        }
-        return new Promise((done) => {
-          const limit = after(limits.stop, () => {
-            done({
-              stopped: false,
-              detail: `taskkill did not finish within ${seconds(limits.stop)}`,
-            });
-          });
-          const started = launch(
-            "taskkill",
-            ["/pid", String(pid), "/T", "/F"],
-            {
-              env: request.env,
-              cwd: request.cwd,
-              stdio: "ignore",
-              windowsHide: true,
-            },
-          );
-          killer = started;
-          started.on("error", (error) => {
-            cancel(limit);
-            done({
-              stopped: false,
-              detail: `could not run taskkill: ${error.message}`,
-            });
-          });
-          started.on("close", (code) => {
-            cancel(limit);
-            done(
-              code === 0
-                ? { stopped: true, detail: "taskkill stopped its process tree" }
-                : { stopped: false, detail: `taskkill exited ${String(code)}` },
-            );
-          });
-        });
-      };
-
       const requestStop = () => {
-        if (settled || stopping !== undefined) return;
-        // The pid may already belong to another process: the close grace
-        // decides what an exited command's held output means.
-        if (exited && windows) return;
+        if (settled || stopOutcome !== undefined) return;
+        // The close grace decides what an exited command's held output means.
+        if (outOfReach) return;
         // Each part is bounded: taskkill by its own limit, and what follows a
         // successful stop by the after-stop limit.
-        stopping = stopTree().then((outcome) => {
-          stopOutcome = outcome;
-          if (!outcome.stopped || closed) {
-            settle();
-            return;
-          }
-          after(limits.afterStop, () => {
-            settle(
-              exited
-                ? `its output was still open ${seconds(limits.afterStop)} after the stop`
-                : `it was still running ${seconds(limits.afterStop)} after the stop`,
-            );
-          });
+        stopOutcome = stopTree({
+          child,
+          platform,
+          cwd: request.cwd,
+          env: request.env,
+          limit: limits.stop,
+          taskkill,
+        });
+        if (!stopOutcome.stopped) {
+          settle();
+          return;
+        }
+        after(limits.afterStop, () => {
+          settle(
+            exited
+              ? `its output was still open ${seconds(limits.afterStop)} after the stop`
+              : `it was still running ${seconds(limits.afterStop)} after the stop`,
+          );
         });
       };
 
@@ -288,15 +233,17 @@ export function createRunner(
         // After a failed stop the runner has already given up on it: a late
         // exit must not start a timer that keeps Node alive.
         if (settled) return;
+        outOfReach =
+          windows || child.pid === undefined || !hasMembers(child.pid);
         cancel(deadline);
         after(limits.closeGrace, () => {
-          if (closed || settled || stopping !== undefined) return;
-          if (windows)
+          if (closed || settled || stopOutcome !== undefined) return;
+          if (outOfReach)
             settle(
               `its output was still open ${seconds(limits.closeGrace)} after it exited, so a process it started may still be running`,
             );
           else {
-            leftoverProblem = `it exited but left a process holding its output, which was sent SIGKILL with its process group`;
+            leftover = true;
             requestStop();
           }
         });
@@ -307,8 +254,6 @@ export function createRunner(
           exited = true;
           exitCode = code;
         }
-        // A stop under way settles once its outcome is known.
-        if (stopping !== undefined && stopOutcome === undefined) return;
         settle();
       });
       if (request.signal?.aborted) abort();

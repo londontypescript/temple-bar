@@ -65,6 +65,10 @@ export interface StackProject {
   close(): Promise<void>;
 }
 
+/** The release tier gates a whole stack in one command, under a 1200 s test
+ * timeout: longer than run()'s default allows, and still below the test's. */
+const RELEASE_DEADLINE = 900_000;
+
 /** The folder this checkout keeps a test file's evidence in, emptied. */
 function retainedFolder(name: string): string {
   const folder = path.join(repoRoot, ".temple-bar", "release-check", name);
@@ -102,7 +106,7 @@ export async function startStack(name: string): Promise<StackProject> {
     // left empty: a cache, not a leak, so it is turned off.
     const env = { ...options.env, TSX_DISABLE_CACHE: "1" };
     const setup = await keep("packed launcher", (onOutput) =>
-      launch(launcher, { ...options, onOutput }),
+      launch(launcher, { ...options, onOutput, deadline: RELEASE_DEADLINE }),
     );
     const lockfile = path.join(cwd, "pnpm-lock.yaml");
     if (existsSync(lockfile)) {
@@ -117,7 +121,13 @@ export async function startStack(name: string): Promise<StackProject> {
     ): Promise<RunResult> =>
       keep(
         `${path.relative(launcher.folder, at) || "."}: ${command} ${args.join(" ")}`,
-        (onOutput) => run(command, args, { cwd: at, env, onOutput }),
+        (onOutput) =>
+          run(command, args, {
+            cwd: at,
+            env,
+            onOutput,
+            deadline: RELEASE_DEADLINE,
+          }),
       );
     const ok = async (args: readonly string[]): Promise<void> => {
       const result = await inStack("git", args);

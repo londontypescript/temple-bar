@@ -17,10 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { describe, run, type RunResult } from "./support/run.ts";
+import { describe, type RunResult } from "./support/run.ts";
 import {
   installUpgradePackage,
   packedTarball,
+  runStep,
   upgradeEnv,
   upgradeProject,
 } from "./support/upgrade.ts";
@@ -62,7 +63,7 @@ before(async () => {
     NODE_OPTIONS:
       `--require "${recorder.replaceAll("\\", "/")}" ${base.NODE_OPTIONS ?? ""}`.trim(),
   };
-  tarball = await packedTarball(workDir, env);
+  tarball = await packedTarball(workDir);
   version = (
     JSON.parse(
       readFileSync(path.join(workDir, "stage/temple-bar/package.json"), "utf8"),
@@ -71,7 +72,14 @@ before(async () => {
 });
 
 after(() => {
-  if (workDir !== "") rmSync(workDir, { recursive: true, force: true });
+  if (workDir === "") return;
+  // Windows can keep a stopped command's folder busy for a moment.
+  rmSync(workDir, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 });
 
 /** A project with the packed temple-bar installed, then its pin set to
@@ -89,7 +97,12 @@ async function project(name: string, pin: string): Promise<string> {
 }
 
 function templeBar(dir: string, args: readonly string[]): Promise<RunResult> {
-  return run("pnpm", ["exec", "temple-bar", ...args], { cwd: dir, env });
+  return runStep(
+    `${path.basename(dir)}: temple-bar ${args.join(" ")}`,
+    "pnpm",
+    ["exec", "temple-bar", ...args],
+    { cwd: dir, env },
+  );
 }
 
 function assertRefused(result: RunResult, dir: string, label: string): void {
