@@ -108,7 +108,7 @@ export function createRunner(
       let exitCode: number | null = null;
       // Set when a command exits but something it started keeps its output
       // open: the result is untrustworthy even once that process is stopped.
-      let leftoverProblem: string | undefined;
+      let leftover = false;
       let stopOutcome: StopOutcome | undefined;
       const problems: string[] = [];
       const timers = new Set<NodeJS.Timeout>();
@@ -133,10 +133,13 @@ export function createRunner(
       const settle = (problem?: string) => {
         if (settled) return;
         settled = true;
-        if (leftoverProblem !== undefined) problems.push(leftoverProblem);
+        if (leftover)
+          problems.push("it exited but left a process holding its output");
+        // Only what the stop says it did. After a leftover even a stop that
+        // worked is told, since the failure is about that process.
+        if (stopOutcome && (leftover || !stopOutcome.stopped))
+          problems.push(stopOutcome.detail);
         if (problem !== undefined) problems.push(problem);
-        if (stopOutcome?.stopped === false)
-          problems.unshift(stopOutcome.detail);
         for (const timer of timers) clearTimeout(timer);
         timers.clear();
         request.signal?.removeEventListener("abort", abort);
@@ -240,7 +243,7 @@ export function createRunner(
               `its output was still open ${seconds(limits.closeGrace)} after it exited, so a process it started may still be running`,
             );
           else {
-            leftoverProblem = `it exited but left a process holding its output, which was sent SIGKILL with its process group`;
+            leftover = true;
             requestStop();
           }
         });

@@ -27,6 +27,10 @@ const WINDOWS = process.platform === "win32";
 /** Twice as long as any process here lives by itself, so a stop that never
  * comes fails a test with its own message, not by this limit. */
 const LIMITED = { timeout: 120_000 };
+const POSIX = {
+  ...LIMITED,
+  skip: WINDOWS && "Windows has no process groups",
+};
 /** For a command whose deadline isn't the point: it and its stop still end
  * before the test's own limit. */
 const DEADLINE = 60_000;
@@ -134,18 +138,27 @@ function signals(t: TestContext): () => unknown[][] {
   return () => kill.mock.calls.map((call) => call.arguments);
 }
 
-/** Sends this process a SIGINT it lives through, once it has sent a process
- * group `signal`. */
-async function interruptAfter(
+/** Waits for a run, sending this process a SIGINT it lives through once it
+ * has sent a process group `signal`. A run that is over first fails the test:
+ * the SIGINT would come too late, and could reach whatever runs next. */
+async function interrupted<T>(
+  pending: Promise<T>,
   sent: () => unknown[][],
   signal: string | number,
-): Promise<void> {
-  const reached = () =>
-    sent().some(([pid, what]) => Number(pid) < 0 && what === signal);
-  for (let i = 0; i < 1_500 && !reached(); i++) await delay(20);
+): Promise<T> {
+  const over = pending.then(
+    () => true,
+    () => true,
+  );
+  while (!sent().some(([pid, what]) => Number(pid) < 0 && what === signal))
+    if (await Promise.race([over, delay(20, false)])) {
+      await pending; // Its own failure first, if it has one.
+      assert.fail(`the run was over before it sent a group ${String(signal)}`);
+    }
   const heard = once(process, "SIGINT");
   process.kill(process.pid, "SIGINT");
   await heard;
+  return pending;
 }
 
 const groupKills = (sent: unknown[][]) =>
@@ -201,10 +214,7 @@ void test(
 
 void test(
   "a process group that was empty when its command exited is never signalled",
-  {
-    ...LIMITED,
-    skip: WINDOWS && "Windows has no process groups",
-  },
+  POSIX,
   async (t) => {
     const { fails } = world(t);
     const sent = signals(t);
@@ -229,25 +239,27 @@ void test(
 for (const stopped of ["at the deadline", "in the close grace"] as const)
   void test(
     `a process group is signalled once, though this process is interrupted after a stop ${stopped}`,
-    { ...LIMITED, skip: WINDOWS && "Windows has no process groups" },
+    POSIX,
     async (t) => {
       const { fails } = world(t);
       const sent = signals(t);
       if (stopped === "at the deadline") {
         // Interrupted in the 5 s the output may stay open after the stop.
-        const [{ command }] = await Promise.all([
+        const { command } = await interrupted(
           fails("new-group", "stays", { deadline: 10_000 }),
-          interruptAfter(sent, "SIGKILL"),
-        ]);
+          sent,
+          "SIGKILL",
+        );
         assert.deepEqual(groupKills(sent()), [[-command, "SIGKILL"]]);
         return;
       }
       // Here the interrupt is what stops the group, once the exit has shown
       // it to have members, and a holder outside it keeps the output open.
-      const [{ error, command, holder }] = await Promise.all([
+      const { error, command, holder } = await interrupted(
         fails("same-group+new-group", "exits", { closeGrace: 5_000 }),
-        interruptAfter(sent, 0),
-      ]);
+        sent,
+        0,
+      );
       assert.deepEqual(groupKills(sent()), [[-command, "SIGKILL"]]);
       assert.ok(error instanceof OutputHeld, String(error));
       assert.match(
@@ -340,13 +352,6 @@ const result = await run(process.execPath, [holder, stop], {
 console.log("lived on, exit " + result.code);
 `;
 
-const CLEANS_UP = {
-  ...LIMITED,
-  skip:
-    WINDOWS &&
-    "a command leads no process group on Windows, so there is nothing to clean up by",
-};
-
 async function interrupt(
   t: TestContext,
   how: string,
@@ -368,7 +373,7 @@ async function interrupt(
 for (const how of ["SIGINT", "SIGTERM", "SIGHUP", "exit"])
   void test(
     `a test process ended by ${how} takes its command with it`,
-    CLEANS_UP,
+    POSIX,
     async (t) => {
       const result = await interrupt(t, how);
       // run() gives 1 for a process ended by a signal.
@@ -380,7 +385,7 @@ for (const how of ["SIGINT", "SIGTERM", "SIGHUP", "exit"])
 for (const listener of ["lasting", "one-shot"])
   void test(
     `a program with a ${listener} SIGINT listener of its own decides what SIGINT does`,
-    CLEANS_UP,
+    POSIX,
     async (t) => {
       const result = await interrupt(t, "SIGINT", listener);
       assert.equal(result.code, 0, describe(result));

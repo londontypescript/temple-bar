@@ -68,9 +68,11 @@ export function stopTree(request: StopRequest): StopOutcome {
     : stopGroup(pid);
 }
 
-function stopGroup(pid: number): StopOutcome {
+/** Sends SIGKILL to a POSIX process group. Stopped means it was sent or had
+ * no one left to reach, so the group is never to be signalled again. */
+export function stopGroup(group: number): StopOutcome {
   try {
-    process.kill(-pid, "SIGKILL");
+    process.kill(-group, "SIGKILL");
     return { stopped: true, detail: "sent SIGKILL to its process group" };
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;

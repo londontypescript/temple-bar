@@ -41,6 +41,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   hasMembers,
   seconds,
+  stopGroup,
   stopTree,
   type StopOutcome,
 } from "../../scripts/scaffold-check/stop-tree.ts";
@@ -102,50 +103,58 @@ export function logStep(text: string): void {
   process.stderr.write(`[e2e] ${text}\n`);
 }
 
-/** The process groups of POSIX commands that are still ours to signal. A
- * group leaves for good once it has been sent SIGKILL, by any path, or has
- * no members when its leader exits: after that its number can be another
- * group's, so whatever signals a group first checks that it is here.
+/** The process group a POSIX command leads. An object, not the bare number,
+ * which the system can give to a later command's group: each command then
+ * answers only for its own. */
+interface Group {
+  readonly number: number;
+}
+
+/** The groups that are still ours to signal. A group leaves for good once it
+ * has been sent SIGKILL, by any path, or has no members when its leader
+ * exits: after that its number can be another group's, so whatever signals a
+ * group first checks that it is here.
  *
  * Each command leads its own group, so ending the test process doesn't end
  * it: these are killed when the test process exits or is interrupted.
  * Listened for only while there is one, since a program that packs (the
  * scaffold check does) has signal handling of its own. */
-const liveGroups = new Set<number>();
+const liveGroups = new Set<Group>();
 const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-function watchGroup(group: number): void {
+function watchGroup(number: number): Group {
+  const group = { number };
   if (liveGroups.size === 0) {
     process.on("exit", killLiveGroups);
     for (const signal of ENDING_SIGNALS)
       process.prependOnceListener(signal, endOnSignal);
   }
   liveGroups.add(group);
+  return group;
 }
 
-function forgetGroup(group: number): void {
+function forgetGroup(group: Group): void {
   if (!liveGroups.delete(group) || liveGroups.size > 0) return;
   process.off("exit", killLiveGroups);
   for (const signal of ENDING_SIGNALS) process.off(signal, endOnSignal);
 }
 
+/** A group that couldn't be signalled stays: its command may still be
+ * running, so its own deadline must still try. */
 function killLiveGroups(): void {
-  for (const group of [...liveGroups]) {
-    try {
-      process.kill(-group, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-    forgetGroup(group);
-  }
+  for (const group of [...liveGroups])
+    if (stopGroup(group.number).stopped) forgetGroup(group);
 }
 
 /** Listening for a signal cancels its usual effect, so with no one else
  * listening it is sent again. Run first, before a one-shot listener of the
- * program's own has removed itself and can't be counted. */
+ * program's own has removed itself and can't be counted. When the program
+ * lives on with a group it couldn't signal, it listens again. */
 function endOnSignal(signal: NodeJS.Signals): void {
   killLiveGroups();
   if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  else if (liveGroups.size > 0)
+    process.prependOnceListener(signal, endOnSignal);
 }
 
 export function run(
@@ -176,8 +185,8 @@ export function run(
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    const group = windows ? undefined : child.pid;
-    if (group !== undefined) watchGroup(group);
+    const group =
+      windows || child.pid === undefined ? undefined : watchGroup(child.pid);
     let stdout = "";
     let stderr = "";
     let exited = false;
@@ -288,7 +297,7 @@ export function run(
       if (stop !== undefined) return;
       clearTimeout(timer);
       const after = elapsed();
-      if (group !== undefined && ours() && !hasMembers(group))
+      if (group !== undefined && ours() && !hasMembers(group.number))
         forgetGroup(group);
       wait = setTimeout(() => {
         // Asked now, not at the exit: a signal to this process may have
