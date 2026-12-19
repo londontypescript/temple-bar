@@ -116,6 +116,74 @@ void test("lockfile: an added entry, a second copy of one, or a removed lockfile
   assert.deepEqual(lockfileFindings(NAME, undefined, undefined), []);
 });
 
+void test("lockfile: a key moved out of its mapping is a change, though its text is the same", () => {
+  const entry = (integrityIndent: string): string => `packages:
+
+  '@londontypescript/temple-bar@0.0.7':
+    resolution:
+      tarball: https://example.test/tb.tgz
+${integrityIndent}integrity: ${INTEGRITY_7}
+`;
+  assert.deepEqual(lockfileFindings(NAME, entry("      "), entry("    ")), [
+    "pnpm-lock.yaml: temple-bar's entries: packages > @londontypescript/temple-bar@0.0.7 (changed)",
+  ]);
+  // Indentation counts from the entry, so a deeper entry with the same shape is the same.
+  const shifted = entry("      ").replaceAll(/^ +/gm, "$&  ");
+  assert.deepEqual(lockfileFindings(NAME, entry("      "), shifted), []);
+});
+
+void test("lockfile: a blank line or comment inside an entry neither ends it nor hides what follows", () => {
+  const before = lockfile();
+  const changed = [
+    "pnpm-lock.yaml: temple-bar's entries: snapshots > @londontypescript/temple-bar@0.0.7 (changed)",
+  ];
+  const last = "      knip: 6.39.0\n";
+  for (const between of ["# note\n", "  # note\n", "      # note\n", "\n"]) {
+    assert.deepEqual(
+      lockfileFindings(
+        NAME,
+        before,
+        before.replace(last, `${last}${between}      other: 1.0.0\n`),
+      ),
+      changed,
+      JSON.stringify(between),
+    );
+  }
+  // After the entry's last line, neither belongs to it.
+  for (const trailing of ["\n", "# note\n", "  # note\n"]) {
+    assert.deepEqual(
+      lockfileFindings(NAME, before, before.replace(last, last + trailing)),
+      [],
+      JSON.stringify(trailing),
+    );
+  }
+});
+
+void test("lockfile: whitespace YAML reads as content, or pnpm never indents with, is not ignored", () => {
+  const before = lockfile();
+  // JavaScript's trim drops a non-breaking space; YAML makes it part of the key.
+  assert.deepEqual(
+    lockfileFindings(
+      NAME,
+      before,
+      before.replace("    hasBin", "    \u00a0hasBin"),
+    ),
+    [
+      "pnpm-lock.yaml: temple-bar's entries: packages > @londontypescript/temple-bar@0.0.7 (changed)",
+    ],
+  );
+  assert.deepEqual(
+    lockfileFindings(
+      NAME,
+      before,
+      before.replace("    hasBin", "    \thasBin"),
+    ),
+    [
+      "pnpm-lock.yaml: line 23 here uses YAML pnpm doesn't write, so the judge can't tell whether it changes temple-bar's entries",
+    ],
+  );
+});
+
 void test("lockfile: YAML that could hide temple-bar's name fails closed, naming the line", () => {
   const before = lockfile();
   for (const [hiding, line] of [

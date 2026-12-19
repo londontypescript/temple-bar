@@ -27,8 +27,14 @@ type Read =
   | { readonly ok: true; readonly entries: Entries }
   | { readonly ok: false; readonly line: number };
 
-const indentOf = (line: string): number =>
-  line.length - line.trimStart().length;
+/** How many spaces the line starts with. Only spaces: YAML reads any other
+ * character there, such as a non-breaking space, as content, while
+ * JavaScript's own trim would drop it. */
+const indentOf = (line: string): number => line.search(/[^ ]|$/);
+
+const isBlank = (content: string): boolean => /^[ \t]*$/.test(content);
+
+const isComment = (content: string): boolean => content.startsWith("#");
 
 /** The line's key, unquoted, or the whole line when it isn't `key: ...`. */
 function keyOf(content: string): string {
@@ -60,14 +66,44 @@ function flowBalanced(content: string): boolean {
 }
 
 /** YAML that pnpm never writes and that could hide a package's name. */
-function unexpected(line: string, content: string): boolean {
+function unexpected(content: string): boolean {
   return (
-    line.slice(0, indentOf(line)).includes("\t") ||
+    content.startsWith("\t") ||
     /^(\?|&|\*|!|<<|%)/.test(content) ||
     /:\s+[&*!]/.test(content) ||
     /"[^"]*\\/.test(content) ||
     !flowBalanced(content)
   );
+}
+
+/** The last line of the entry that starts at `start`: every deeper line
+ * belongs to it. Blank lines and comments never end it, however little they
+ * are indented, since YAML carries on with the same mapping after them. The
+ * ones after its last line aren't part of it. */
+function lastLineOf(
+  lines: readonly string[],
+  start: number,
+): { readonly last: number } | { readonly unreadable: number } {
+  const indent = indentOf(lines[start] ?? "");
+  let last = start;
+  for (const [offset, line] of lines.slice(start + 1).entries()) {
+    const at = start + 1 + offset;
+    const content = line.slice(indentOf(line));
+    if (isBlank(content)) {
+      continue;
+    }
+    if (indentOf(line) <= indent) {
+      if (isComment(content)) {
+        continue;
+      }
+      break;
+    }
+    if (unexpected(content)) {
+      return { unreadable: at };
+    }
+    last = at;
+  }
+  return { last };
 }
 
 function readEntries(text: string, name: string): Read {
@@ -76,14 +112,14 @@ function readEntries(text: string, name: string): Read {
   const parents: { indent: number; key: string }[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? "";
-    const content = line.trim();
-    if (content === "" || content.startsWith("#") || content === "---") {
+    const indent = indentOf(line);
+    const content = line.slice(indent);
+    if (isBlank(content) || isComment(content) || content === "---") {
       continue;
     }
-    if (unexpected(line, content)) {
+    if (unexpected(content)) {
       return { ok: false, line: index + 1 };
     }
-    const indent = indentOf(line);
     while ((parents.at(-1)?.indent ?? -1) >= indent) {
       parents.pop();
     }
@@ -92,26 +128,23 @@ function readEntries(text: string, name: string): Read {
       parents.push({ indent, key });
       continue;
     }
-    // The entry is this line and every deeper line under it.
-    const block = [content];
-    while (index + 1 < lines.length) {
-      const next = lines[index + 1] ?? "";
-      if (next.trim() !== "" && indentOf(next) <= indent) {
-        break;
-      }
-      index++;
-      if (unexpected(next, next.trim())) {
-        return { ok: false, line: index + 1 };
-      }
-      block.push(next.trim());
+    const end = lastLineOf(lines, index);
+    if ("unreadable" in end) {
+      return { ok: false, line: end.unreadable + 1 };
     }
+    // Indentation is structure in YAML, so each line keeps its own, counted
+    // from the entry's: a key moved out of its mapping is a change.
+    const block = lines
+      .slice(index, end.last + 1)
+      .map((part) => part.slice(Math.min(indentOf(part), indent)));
+    index = end.last;
     let where = [...parents.map((parent) => parent.key), key].join(" > ");
     // YAML that names a key twice is unusual enough to be seen: the second
     // copy is kept as an entry of its own.
     while (entries.has(where)) {
       where += " (again)";
     }
-    entries.set(where, block.filter((part) => part !== "").join("\n"));
+    entries.set(where, block.join("\n"));
   }
   return { ok: true, entries };
 }
