@@ -126,7 +126,7 @@ void test("init workflows: a packageManager setup can't use ends the run non-zer
       ready: "temple-bar ready",
       merge: "temple-bar merge",
     },
-    engines: { node: ">=24" },
+    engines: { node: ">=26" },
   });
   const fs = setUpFiles({ "/repo/package.json": manifest });
   const { code, stdout, stderr } = await rerun(fs);
@@ -154,7 +154,7 @@ void test("init workflows: an engines.node setup can't check ends the run non-ze
   assert.equal(fs.files.get("/repo/package.json"), manifest);
   assert.match(
     stderr,
-    /engines\.node is "\^22".*Fix: set engines\.node to ">=24"/,
+    /engines\.node is "\^22".*Fix: set engines\.node to ">=26"/,
   );
   assert.doesNotMatch(stdout, /temple-bar is set up/);
 });
@@ -168,7 +168,7 @@ void test("init workflows: when it can't tell which pnpm runs it, setup writes n
       ready: "temple-bar ready",
       merge: "temple-bar merge",
     },
-    engines: { node: ">=24" },
+    engines: { node: ">=26" },
   });
   const fs = setUpFiles({ "/repo/package.json": manifest });
   const { code, stdout, stderr } = await rerun(fs, {});

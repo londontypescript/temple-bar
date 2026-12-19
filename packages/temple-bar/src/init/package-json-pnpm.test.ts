@@ -24,7 +24,7 @@ async function runStep(
   env: NodeJS.ProcessEnv = { npm_config_user_agent: PNPM_USER_AGENT },
 ) {
   const original = JSON.stringify(
-    { engines: { node: ">=24" }, ...manifest },
+    { engines: { node: ">=26" }, ...manifest },
     null,
     2,
   );

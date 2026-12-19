@@ -194,6 +194,11 @@ applied to brand-new repos, so these rules have no older projects to spare.
   26 while the floor stays 24 until 0.4.0, the separate constant this
   section describes.
 
+  Revised 2026-12-19 by decision 99
+  ([ADR 0020](0020-only-the-current-node-lts.md)): from 0.4.0 the floor is Node
+  26, so setup adds `>=26` and raises any lower plain `>=`, including the
+  `>=24` earlier releases wrote.
+
 - **Decision 61: temple-bar checks its own Node first.** Both entry points
   (`temple-bar`, which every hook runs, and the launcher) check the Node
   version in a tiny file that loads the real code only afterwards, so the

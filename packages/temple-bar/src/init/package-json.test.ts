@@ -189,7 +189,7 @@ void test("ensurePackageJsonScripts adds a missing name first, preserving format
         ready: READY_SCRIPT,
         merge: MERGE_SCRIPT,
       },
-      engines: { node: ">=24" },
+      engines: { node: ">=26" },
     };
     const fs = createFakeFs({
       "/repo/package.json": `${JSON.stringify(pkg, null, indent)}${newline}`,
@@ -307,7 +307,7 @@ void test("ensurePackageJsonScripts is a no-op the second time (idempotent)", as
           ready: READY_SCRIPT,
           merge: MERGE_SCRIPT,
         },
-        engines: { node: ">=24" },
+        engines: { node: ">=26" },
       },
       null,
       2,

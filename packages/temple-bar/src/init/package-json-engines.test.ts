@@ -38,24 +38,31 @@ async function runStep(extra: Record<string, unknown>) {
 
 void test("engines.node: missing, it is added and other engines keys are kept", async () => {
   const none = await runStep({});
-  assert.deepEqual(none.written.engines, { node: ">=24" });
+  assert.deepEqual(none.written.engines, { node: ">=26" });
   assert.equal(none.outcome.node.kind, "added");
 
   const other = await runStep({ engines: { npm: ">=10" } });
-  assert.deepEqual(other.written.engines, { npm: ">=10", node: ">=24" });
+  assert.deepEqual(other.written.engines, { npm: ">=10", node: ">=26" });
   assert.equal(other.outcome.node.kind, "added");
 });
 
 void test("engines.node: a plain >= below the minimum is raised and reported", async () => {
-  for (const low of [">=22.12.0", ">=20", ">= 18.1"]) {
+  for (const low of [
+    ">=22.12.0",
+    ">=20",
+    ">= 18.1",
+    ">=24",
+    ">=24.2",
+    ">=25",
+  ]) {
     const { written, outcome } = await runStep({ engines: { node: low } });
-    assert.deepEqual(written.engines, { node: ">=24" }, low);
+    assert.deepEqual(written.engines, { node: ">=26" }, low);
     assert.deepEqual(outcome.node, { kind: "raised", from: low }, low);
   }
 });
 
 void test("engines.node: a plain >= at or above the minimum is left alone", async () => {
-  for (const ok of [">=24", ">=24.1.0", ">=26"]) {
+  for (const ok of [">=26", ">=26.1.0", ">=27"]) {
     const { unchanged, outcome } = await runStep({ engines: { node: ok } });
     assert.ok(unchanged, ok);
     assert.equal(outcome.node.kind, "ok", ok);
@@ -65,6 +72,11 @@ void test("engines.node: a plain >= at or above the minimum is left alone", asyn
 void test("engines.node: any other form is left alone and reported as a problem, with the fix", async () => {
   for (const odd of [
     { engines: { node: "^22" } },
+    { engines: { node: "^24" } },
+    { engines: { node: "24.x" } },
+    { engines: { node: ">=24 <27" } },
+    { engines: { node: ">=26 <27" } },
+    { engines: { node: "<=26" } },
     { engines: { node: ">=22 <25" } },
     { engines: { node: "^20 || >=22" } },
     { engines: { node: 22 } },
@@ -78,7 +90,7 @@ void test("engines.node: any other form is left alone and reported as a problem,
     assert.ok(outcome.node.kind === "problem", label);
     assert.match(
       outcome.node.message,
-      /left alone and couldn't be checked.*Fix: set engines\.node to ">=24"/,
+      /left alone and couldn't be checked.*Fix: set engines\.node to ">=26"/,
       label,
     );
   }

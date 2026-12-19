@@ -2,7 +2,8 @@
 
 Date: 2026-10-30, accepted 2026-11-01. Status: accepted (decision 99, for
 0.3.0 and 0.4.0; step 1 is
-[#491](https://github.com/londontypescript/temple-bar/issues/491)).
+[#491](https://github.com/londontypescript/temple-bar/issues/491), step 2 is
+[#492](https://github.com/londontypescript/temple-bar/issues/492)).
 
 ## Context
 
@@ -46,7 +47,8 @@ new LTS.**
   2. The floor rises.
 - **When:** after a new even-numbered Node becomes LTS (each October) and
   passes these checks. The first move is 24 to 26: step 1 in 0.3.0, step 2 in
-  0.4.0.
+  0.4.0. Updated 2026-12-19: step 2 is built, so from 0.4.0 the floor is
+  Node 26.
 - Newer Node versions stay allowed by `>=` but untested, as today: the floor
   is the minimum supported version.
 

@@ -6,7 +6,7 @@
 // The launcher package keeps its own copy, since it can't import this one;
 // each package's test pins its copy to its own `engines.node`.
 
-export const MIN_NODE_MAJOR = 24;
+export const MIN_NODE_MAJOR = 26;
 
 /** The text to print when `version` (such as "22.1.0") is older than the
  * minimum, or undefined when it is new enough or can't be read. `execPath`

@@ -287,8 +287,8 @@ export function assertScaffoldSetup(
     },
     packageManager: original.packageManager ?? `pnpm@${pnpmVersion}`,
     // Setup declares the Node temple-bar needs, raising a lower plain `>=`
-    // such as Astro's `>=22.12.0`; no recorded scaffold declares 24 or more.
-    engines: { ...original.engines, node: ">=24" },
+    // such as Astro's `>=22.12.0`; no recorded scaffold declares 26 or more.
+    engines: { ...original.engines, node: ">=26" },
   };
   assert.deepEqual(
     written,
