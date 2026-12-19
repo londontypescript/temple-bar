@@ -77,8 +77,9 @@ const byPath = (a: PathChange, b: PathChange): number =>
 
 /**
  * Every change to the checks, one line each, in a stable order: workflows,
- * pnpm's install settings and temple-bar's config first, then each
- * package.json by path, then temple-bar's entries in the root lockfile.
+ * pnpm's install settings, any package.yaml or package.json5 and
+ * temple-bar's config first, then each package.json by path, then
+ * temple-bar's entries in the root lockfile.
  * Empty when the change leaves them alone. Paths that aren't guarded are
  * left out, whatever their state. A path that is the same on both sides
  * still counts when the head has it as something other than a regular

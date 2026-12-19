@@ -86,6 +86,21 @@ export function isManifest(file: string): boolean {
   );
 }
 
+/** The other names pnpm reads a package's manifest from. */
+const OTHER_MANIFEST_NAMES: ReadonlySet<string> = new Set([
+  "package.yaml",
+  "package.json5",
+]);
+
+/** A package.yaml or package.json5, by folded name, at any depth. Either can
+ * hold scripts, a temple-bar version and pnpm settings just as package.json
+ * can, but the judge parses neither format, so it can't tell which changes
+ * matter and any change to one counts. Nothing is left out, not even under
+ * node_modules: no text is compared here that could show one to be
+ * harmless. */
+export const isOtherManifest = (file: string): boolean =>
+  OTHER_MANIFEST_NAMES.has(foldedName(file));
+
 /** The workspace's root package.json: its `pnpm` field is the one pnpm
  * reads for the whole install. */
 export const isRootManifest = (file: string): boolean =>
@@ -96,7 +111,12 @@ export const isRootLockfile = (file: string): boolean => file === LOCKFILE;
 
 /** Guarded as a whole: any change to one is a finding. */
 export function isWholeFileGuarded(file: string): boolean {
-  return isWorkflow(file) || isInstallSetting(file) || isTempleBarConfig(file);
+  return (
+    isWorkflow(file) ||
+    isInstallSetting(file) ||
+    isOtherManifest(file) ||
+    isTempleBarConfig(file)
+  );
 }
 
 /** Any path whose change the judge looks at. */
