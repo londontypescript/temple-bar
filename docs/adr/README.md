@@ -30,7 +30,7 @@ Settled before the numbering began:
 | 6   | Stage0: plain checks, 3-OS CI and GitHub protection before the first release          | [0006](0006-building-and-releasing-temple-bar.md)      |
 | 7   | temple-bar's repo is gated by its last published release, never its source            | [0006](0006-building-and-releasing-temple-bar.md)      |
 | 8   | Only CI publishes, through npm trusted publishing with provenance                     | [0006](0006-building-and-releasing-temple-bar.md)      |
-| 9   | pnpm workspaces, Node 24+, CI on 3 OSes; strict ESLint and Prettier                   | [0006](0006-building-and-releasing-temple-bar.md)      |
+| 9   | pnpm workspaces, Node 26+, CI on 3 OSes; strict ESLint and Prettier                   | [0006](0006-building-and-releasing-temple-bar.md)      |
 | 10  | Base-check tools: pinned tools; Markdown integrity, with style owned by projects      | [0007](0007-what-the-gate-checks.md)                   |
 | 11  | No timebox: the first real release is defined by scope                                | [0002](0002-what-temple-bar-is-for.md)                 |
 | 12  | Naming and the TypeScript logo are the organisation's; no disclaimer in temple-bar    | [0009](0009-readme-and-agents-md.md)                   |
@@ -81,7 +81,7 @@ Settled before the numbering began:
 | 57  | One short plan file per milestone; decisions live in ADRs (for the template)          | [0010](0010-plans-progress-and-incidents.md)           |
 | 58  | Of the tool configs, the judge guards only temple-bar.config.json                     | [0011](0011-which-checks-judge-a-pull-request.md)      |
 | 59  | Unused files with only comments may pass; code, exports, types and failures block     | [0007](0007-what-the-gate-checks.md)                   |
-| 60  | Setup declares Node 24+ in `engines.node`, raising a plain lower `>=`                 | [0005](0005-setup-hooks-and-worktrees.md)              |
+| 60  | Setup declares Node 26+ in `engines.node`, raising a plain lower `>=`                 | [0005](0005-setup-hooks-and-worktrees.md)              |
 | 61  | temple-bar refuses a Node below its minimum before loading anything else              | [0005](0005-setup-hooks-and-worktrees.md)              |
 | 62  | Before installing, hook and launcher check the pnpm that will run against the pin     | [0005](0005-setup-hooks-and-worktrees.md)              |
 | 63  | The judge guards what decides how the gate runs, in every package, and no more        | [0015](0015-every-package-checked-and-guarded.md)      |
