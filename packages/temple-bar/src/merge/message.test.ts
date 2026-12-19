@@ -231,3 +231,166 @@ void test("topLevelBullets skips bullets inside comments and fenced code, and af
     ["kept", "also kept"],
   );
 });
+
+/** The squash commit's body for a description of these lines, with no
+ * trailers. */
+function bodyOf(...lines: string[]): string {
+  return buildSquashMessage(
+    { number: 12, title: "fix: x", body: lines.join("\n") },
+    { coAuthors: [], reviewers: [] },
+  ).body;
+}
+
+void test("bullets keep their code spans as written", () => {
+  assert.equal(
+    bodyOf(
+      "- an ordinary change",
+      "- `code only`",
+      "- wraps onto `pnpm merge <N>`",
+      "  and then ``a `quoted` span``",
+      "- skips ``` and ~~~ fences and `<!--` markers",
+      "- last",
+    ),
+    [
+      "- an ordinary change",
+      "- `code only`",
+      "- wraps onto `pnpm merge <N>` and then ``a `quoted` span``",
+      "- skips ``` and ~~~ fences and `<!--` markers",
+      "- last",
+    ].join("\n"),
+  );
+});
+
+void test("a comment inside a bullet is left out and the rest of the bullet kept", () => {
+  assert.equal(
+    bodyOf(
+      "- one<!-- why -->, and more",
+      "- two<!-- a note",
+      "- hidden",
+      "-->, carried on",
+      "  and wrapped",
+      "- three",
+    ),
+    "- one, and more\n- two, carried on and wrapped\n- three",
+  );
+});
+
+void test("nested bullets and examples in either fence style are left out", () => {
+  for (const fence of ["```", "~~~"]) {
+    assert.equal(
+      bodyOf(
+        "Intro.",
+        "",
+        "- one",
+        "  - nested",
+        `    ${fence}md`,
+        "    - nested example",
+        `    ${fence}`,
+        "  1. numbered",
+        `${fence}md`,
+        "- example",
+        fence,
+        "- two",
+        `  ${fence}`,
+        "- unindented, so it ends the item and its fence",
+        "- three",
+        "",
+        fence,
+        "- after an unclosed fence",
+      ),
+      "- one\n- two\n- unindented, so it ends the item and its fence\n- three",
+      fence,
+    );
+  }
+});
+
+void test("a quoted example never hides the bullets after the quote", () => {
+  for (const fence of ["```", "~~~"]) {
+    const closed = [`> ${fence}`, "> - example", `> ${fence}`];
+    const unclosed = [`> ${fence}`, "> - example"];
+    const nested = [`> > ${fence}`, "> > - example", "> - quoted"];
+    // Read as a comment, this one would hide the rest of the description.
+    const marker = [`> ${fence}`, "> <!-- example", `> ${fence}`];
+    for (const quote of [closed, unclosed, nested, marker]) {
+      assert.equal(
+        bodyOf("- one", "", ...quote, "- right after", "", "- last"),
+        "- one\n- right after\n- last",
+        quote.join("\n"),
+      );
+    }
+  }
+});
+
+void test("a bullet that opens with a code block keeps the text after it", () => {
+  for (const block of [
+    ["- ```sh", "  pnpm install", "", "  pnpm test", "  ```"],
+    ["- ~~~sh", "  pnpm install", "", "  pnpm test", "  ~~~"],
+    ["- > ```sh", "  > pnpm install"],
+    ["-     pnpm install", "      pnpm test"],
+  ]) {
+    const example = block.join("\n");
+    assert.equal(
+      bodyOf(
+        "- one",
+        ...block,
+        "  Restore the missing dependencies,",
+        "  then test.",
+        "- last",
+      ),
+      "- one\n- Restore the missing dependencies, then test.\n- last",
+      example,
+    );
+    assert.equal(bodyOf("- one", ...block, "- last"), "- one\n- last", example);
+    assert.equal(bodyOf(...block), "", example);
+  }
+});
+
+void test("a nested bullet that opens with a code block adds nothing to the one above", () => {
+  for (const nested of ["  - ```", " - ```", "  -     code"]) {
+    assert.equal(
+      bodyOf("- one", nested, "    code", "    ```", "- last"),
+      "- one\n- last",
+      nested,
+    );
+  }
+});
+
+void test("a number under a paragraph is text, so a fence below it ends at its closer", () => {
+  assert.equal(
+    bodyOf(
+      "Context",
+      "2. Example",
+      "   ```md",
+      "- placeholder",
+      "   ```",
+      "- Ship the actual change",
+    ),
+    "- Ship the actual change",
+  );
+});
+
+void test("a comment after an escaped backtick is left out", () => {
+  assert.equal(
+    bodyOf(
+      "- Accept a literal \\` in names <!-- remove `draft` before merging -->",
+    ),
+    "- Accept a literal \\` in names",
+  );
+});
+
+void test("a list item right under a heading or a rule can hold an example", () => {
+  for (const line of ["***", "* * *", "---", "## Example"]) {
+    assert.equal(
+      bodyOf(
+        "Context",
+        line,
+        "2. ~~~md",
+        "   - example",
+        "   ~~~",
+        "- Ship it",
+      ),
+      "- Ship it",
+      line,
+    );
+  }
+});

@@ -75,6 +75,21 @@ void test("findClosingIssues skips ~~~ fences, code spans and indented code", ()
   );
 });
 
+void test("findClosingIssues skips a quoted fence, and reads on after the quote", () => {
+  for (const [body, closed] of [
+    ["> ```\n> Closes #5\n> ```", []],
+    ["> ~~~\n> Closes #5\n> ~~~\nCloses #6", ["#6"]],
+    ["> ```\n> Closes #5\n> ```\n> Closes #6", ["#6"]],
+    ["> ```\n> Closes #5\nCloses #6", ["#6"]],
+    ["> ~~~\n> Closes #5\n\nCloses #6", ["#6"]],
+    ["> > ```\n> > Closes #5\n> Closes #6", ["#6"]],
+    ["> Closes #6", ["#6"]],
+    ["```\nCloses #5\n\nCloses #6", []],
+  ] as const) {
+    assert.deepEqual(findClosingIssues([body]), closed, body);
+  }
+});
+
 void test("readPullRequestText prefers the Actions event payload and needs no gh", async () => {
   const gh = createFakeGh();
   const ctx = createFakeContext({

@@ -7,50 +7,17 @@
 // each reviewer once.
 
 import type { Context } from "../context.ts";
+import { visibleLines } from "../pr/prose.ts";
 import { refuse } from "./refusal.ts";
 
-/** HTML comments and fenced code hold template text and examples, never
- * the description's own bullets, so they are stepped over while reading.
- * An unclosed one hides the rest of the text, as it does when GitHub
- * renders it. Scanning by position, rather than deleting matches, means no
- * text is ever rebuilt from leftovers around a removed piece. */
-function withoutCommentsAndCode(body: string): string {
-  const pairs = [
-    ["<!--", "-->"],
-    ["```", "```"],
-  ] as const;
-  let kept = "";
-  let from = 0;
-  for (;;) {
-    let start = -1;
-    let close = "";
-    let openLength = 0;
-    for (const [open, end] of pairs) {
-      const at = body.indexOf(open, from);
-      if (at !== -1 && (start === -1 || at < start)) {
-        start = at;
-        close = end;
-        openLength = open.length;
-      }
-    }
-    if (start === -1) {
-      return kept + body.slice(from);
-    }
-    kept += body.slice(from, start);
-    const end = body.indexOf(close, start + openLength);
-    if (end === -1) {
-      return kept;
-    }
-    from = end + close.length;
-  }
-}
-
 /** The description's top-level "- " bullets, each on one line. A bullet
- * that wraps onto indented lines below it keeps those lines. */
+ * that wraps onto indented lines below it keeps those lines. Comments and
+ * code blocks hold template text and examples, never the description's own
+ * bullets, so they are left out; a code span is part of its bullet. */
 export function topLevelBullets(body: string): string[] {
   const bullets: string[] = [];
   let current: string | undefined;
-  for (const line of withoutCommentsAndCode(body).split(/\r?\n/)) {
+  for (const line of visibleLines(body)) {
     if (line.startsWith("- ")) {
       if (current !== undefined) {
         bullets.push(current);
@@ -63,7 +30,8 @@ export function topLevelBullets(body: string): string[] {
       if (/^[-*+] |^\d+[.)] /.test(trimmed)) {
         continue;
       }
-      current = `${current} ${trimmed}`;
+      // A bullet that opens with a code block has no text of its own yet.
+      current = current === "" ? trimmed : `${current} ${trimmed}`;
     } else if (current !== undefined) {
       bullets.push(current);
       current = undefined;
