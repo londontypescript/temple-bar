@@ -61,7 +61,8 @@ for (const stop of ["deadline", "interrupt"] as const) {
       taskkill,
     )({
       command: "node.exe",
-      args: ["-e", "setInterval(() => {}, 1000)"],
+      // It ends itself after a minute, should the stop regress.
+      args: ["-e", "setTimeout(() => {}, 60000)"],
       cwd: tmpdir(),
       env: process.env,
       deadline: stop === "deadline" ? 200 : 5000,
