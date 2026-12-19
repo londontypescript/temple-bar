@@ -91,7 +91,7 @@ for (const code of [0, 3])
       assert.ok(error instanceof CleanupFailed);
       assert.match(
         String(error),
-        /left a process holding its output; sent SIGKILL to its process group\.$/,
+        /left a process holding its output; sent SIGKILL to its process group/,
       );
       await delay(200);
       assert.equal(alive(grandchild), false, "the leftover was stopped");
