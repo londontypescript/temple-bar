@@ -7,6 +7,7 @@
 // the pre-push hook). `temple-bar merge` builds the same report and refuses
 // what it flags, so the wording reads the same everywhere.
 
+import { formatAnnotation } from "../annotation.ts";
 import {
   readProjectConfig,
   type ProjectConfig,
@@ -163,15 +164,10 @@ export function formatSizeReport(report: PullRequestSizeReport): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** GitHub Actions turns this line into an annotation on the pull request.
- * Its data must be one line, with %, CR and LF escaped. */
-function formatAnnotation(report: PullRequestSizeReport): string {
+/** The warning as an annotation on the pull request. */
+function sizeAnnotation(report: PullRequestSizeReport): string {
   const message = `This pull request may be too big or mix concerns: ${report.problems.join("; ")}. Keep one concern per pull request: ${SPLIT_OR_SAY_WHY}; ${MERGE_REQUIRES_IT}.`;
-  const escaped = message
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
-  return `::warning title=Pull request size::${escaped}\n`;
+  return formatAnnotation("warning", "Pull request size", message);
 }
 
 /** Measures, prints the warning (or the information line, or an all-clear),
@@ -184,7 +180,7 @@ export async function warnAboutPullRequestSize(
   const report = await checkPullRequestSize(ctx, options);
   ctx.stdout.write(formatSizeReport(report));
   if (report.problems.length > 0 && ctx.env.GITHUB_ACTIONS === "true") {
-    ctx.stdout.write(formatAnnotation(report));
+    ctx.stdout.write(sizeAnnotation(report));
   }
   return report;
 }

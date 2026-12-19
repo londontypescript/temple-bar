@@ -4,15 +4,19 @@ import test, { type TestContext } from "node:test";
 import type { HttpResult } from "../seams/http.ts";
 import {
   createFakeContext,
-  createFakeFs,
   createFakeHttp,
   createFakeWriter,
-  type FakeHttp,
 } from "../testing/fakes.ts";
 import { commitFiles } from "../testing/git-commits.ts";
 import { API, githubFromGit } from "../testing/github-from-git.ts";
 import { ASK_FOR_ADMIN_MERGE } from "./changes.ts";
 import { judgeCommand } from "./command.ts";
+import {
+  actionsContext,
+  OPERATIONAL,
+  REFERRED,
+  reported,
+} from "./testing/command-fixture.ts";
 import {
   BASE,
   CODE_ONLY,
@@ -21,28 +25,6 @@ import {
   pinnedManifest,
   type Files,
 } from "./testing/trees.ts";
-
-const EVENT = "/runner/event.json";
-
-function actionsContext(http: FakeHttp) {
-  const stdout = createFakeWriter();
-  const stderr = createFakeWriter();
-  const ctx = createFakeContext({
-    http,
-    stdout,
-    stderr,
-    fs: createFakeFs({
-      [EVENT]: JSON.stringify({ pull_request: { number: 7 } }),
-    }),
-    env: {
-      GITHUB_ACTIONS: "true",
-      GITHUB_REPOSITORY: "acme/widgets",
-      GITHUB_EVENT_PATH: EVENT,
-      GH_TOKEN: "t0ken",
-    },
-  });
-  return { ctx, stdout, stderr };
-}
 
 /** GitHub serving pull request #7 from a base with `base`'s files to a head
  * with `head`'s; `heads` overrides the head on each read. */
@@ -64,8 +46,9 @@ function github(
 
 void test("judge: a pull request that leaves the checks alone passes, naming both commits", async (t) => {
   const http = github(t, CODE_ONLY);
-  const { ctx, stdout } = actionsContext(http);
+  const { ctx, stdout, stderr } = actionsContext(http);
   assert.equal(await judgeCommand.run([], ctx), 0);
+  assert.deepEqual(stderr.lines, []);
   assert.match(
     stdout.lines.join(""),
     /#7 leaves the checks alone \(its head [0-9a-f]{7} compared with main at [0-9a-f]{7}\)/,
@@ -86,8 +69,9 @@ void test("judge: a catalog-only change passes, and the judge says what it chang
     ...before,
     "pnpm-workspace.yaml": catalog("8.4.0", "  zod: 4.1.0\n  ky: 1.14.0\n"),
   };
-  const { ctx, stdout } = actionsContext(github(t, head, before));
+  const { ctx, stdout, stderr } = actionsContext(github(t, head, before));
   assert.equal(await judgeCommand.run([], ctx), 0);
+  assert.deepEqual(stderr.lines, []);
   assert.match(
     stdout.lines.join(""),
     /^judge: pull request #7 changes only pnpm-workspace\.yaml's catalog \(1 version changed, 2 entries added\) and otherwise leaves the checks alone \(its head [0-9a-f]{7} compared with main at [0-9a-f]{7}\)\.\n$/,
@@ -105,6 +89,9 @@ void test("judge: a catalog-only change passes, and the judge says what it chang
         "  pnpm-workspace.yaml (not a catalog-only change: code runs at install: an .npmrc here (.npmrc))\n",
       ),
   );
+  const { title, message } = reported(refused.stderr);
+  assert.equal(title, REFERRED);
+  assert.match(message, /\npnpm-workspace\.yaml \(not a catalog-only change/);
 });
 
 void test("judge: a pull request that weakens its own CI is refused, naming the file and who decides", async (t) => {
@@ -118,6 +105,14 @@ void test("judge: a pull request that weakens its own CI is refused, naming the 
   assert.match(text, /the maintainer decides/);
   // Who lets it through, in the words merge uses too.
   assert.ok(text.includes(ASK_FOR_ADMIN_MERGE), text);
+  const { title, message } = reported(stderr);
+  assert.equal(title, REFERRED);
+  assert.equal(
+    message,
+    "This pull request changes the checks that judge it, so the maintainer " +
+      "decides. The job log says what to do next.\n" +
+      ".github/workflows/ci.yml (modified)",
+  );
 });
 
 void test("judge: a nested package's changed script is refused, one finding a line", async (t) => {
@@ -135,6 +130,9 @@ void test("judge: a nested package's changed script is refused, one finding a li
     stderr.lines.join(""),
     /\n {2}packages\/a\/package\.json: the "test" script\n/,
   );
+  const { title, message } = reported(stderr);
+  assert.equal(title, REFERRED);
+  assert.match(message, /\npackages\/a\/package\.json: the "test" script$/);
 });
 
 /** A base pinning temple-bar 0.1.0 in package.json and the lockfile, with
@@ -174,11 +172,16 @@ void test("judge: a pin bump on its own is refused, saying it changes nothing el
   const { ctx, stderr } = pinBump(t);
   assert.equal(await judgeCommand.run([], ctx), 1);
   assert.equal(
-    stderr.lines.join(""),
+    reported(stderr).log,
     REFUSED +
       PIN_FINDINGS +
       "This pull request changes nothing else.\n" +
       WHO_DECIDES,
+  );
+  const { title, message } = reported(stderr);
+  assert.equal(title, REFERRED);
+  assert.ok(
+    message.endsWith(`\n${PIN_FINDINGS.trim().replaceAll("\n  ", "\n")}`),
   );
 });
 
@@ -189,7 +192,7 @@ void test("judge: a pin bump with other changes lists each of them, guarded or n
   });
   assert.equal(await judgeCommand.run([], ctx), 1);
   assert.equal(
-    stderr.lines.join(""),
+    reported(stderr).log,
     REFUSED +
       "  .github/workflows/ci.yml (modified)\n" +
       PIN_FINDINGS +
@@ -209,7 +212,7 @@ void test("judge: a pin bump beside a workflow folder's package.json judges that
   );
   assert.equal(await judgeCommand.run([], ctx), 1);
   assert.equal(
-    stderr.lines.join(""),
+    reported(stderr).log,
     REFUSED +
       "  .github/workflows/package.json (modified)\n" +
       PIN_FINDINGS +
@@ -230,7 +233,7 @@ void test("judge: a refusal that leaves the pin alone says nothing about other p
   // The whole refusal, word for word as before pin bumps were disclosed,
   // though another path changed alongside.
   assert.equal(
-    stderr.lines.join(""),
+    reported(stderr).log,
     REFUSED + '  package.json: the "test" script\n' + WHO_DECIDES,
   );
 });
@@ -271,13 +274,23 @@ void test("judge: GitHub not answering fails closed, never passes unseen", async
     /could not read pull request #7 from GitHub: GitHub answered 502/,
   );
   assert.equal(stdout.lines.length, 0);
+  const { title, message } = reported(stderr);
+  assert.equal(title, OPERATIONAL);
+  assert.match(message, /^could not read pull request #7 .* answered 502/);
 });
 
-void test("judge: in Actions with no token it fails and says how to pass one", async () => {
-  const { ctx, stderr } = actionsContext(createFakeHttp());
-  const noToken = { ...ctx, env: { ...ctx.env, GH_TOKEN: "" } };
-  assert.equal(await judgeCommand.run([], noToken), 1);
-  assert.match(stderr.lines.join(""), /GH_TOKEN: \$\{\{ github\.token \}\}/);
+void test("judge: outside Actions a failure prints no annotation", async (t) => {
+  const head = { ...BASE, ".github/workflows/ci.yml": "name: CI\non: {}\n" };
+  const { ctx, stderr } = actionsContext(github(t, head));
+  for (const GITHUB_ACTIONS of ["", "false"]) {
+    stderr.lines.length = 0;
+    const outside = { ...ctx, env: { ...ctx.env, GITHUB_ACTIONS } };
+    assert.equal(await judgeCommand.run([], outside), 1);
+    assert.equal(
+      stderr.lines.join(""),
+      REFUSED + "  .github/workflows/ci.yml (modified)\n" + WHO_DECIDES,
+    );
+  }
 });
 
 void test("judge: no pull request to judge is a usage mistake", async () => {

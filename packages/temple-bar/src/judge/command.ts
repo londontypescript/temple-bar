@@ -9,7 +9,12 @@
 //   2  no pull request to judge: a usage mistake
 //
 // Outside Actions a maintainer can ask about any pull request with --pr.
+// Inside them, each failure is also one error annotation, so GitHub shows
+// the reason without anyone opening the job log.
 
+import { randomUUID } from "node:crypto";
+
+import { formatAnnotation } from "../annotation.ts";
 import type { Context } from "../context.ts";
 import type { CommandEntry } from "../registry.ts";
 import { checkOrigin } from "../init/requirements.ts";
@@ -33,6 +38,17 @@ function tokenFrom(ctx: Context): string | undefined {
     }
   }
   return undefined;
+}
+
+/** The text without the token. Node quotes a token it can't send as a header
+ * in its error, sometimes without the spaces or line break around it, so
+ * only what lies between them is looked for. */
+function withoutToken(ctx: Context, text: string): string {
+  const token = tokenFrom(ctx)?.trim();
+  // Replacing an empty string would put the stars between all characters.
+  return token === undefined || token === ""
+    ? text
+    : text.replaceAll(token, "***");
 }
 
 function parsePrFlag(args: readonly string[]): number | string | undefined {
@@ -139,24 +155,97 @@ function whatItDoes(catalog: CatalogCounts | undefined): string {
   return `changes only pnpm-workspace.yaml's catalog (${parts.join(", ")}) and otherwise leaves the checks alone`;
 }
 
-async function runJudge(
+/** Each kind of failure has a title of its own, so a change that waits for
+ * the maintainer never looks like a judge that is broken. */
+const TITLES = {
+  referred: "Judge refers this change to the maintainer",
+  operational: "Judge could not do its work",
+  usage: "Judge was started the wrong way",
+} as const;
+
+/** GitHub shows this many characters of an annotation and drops the rest
+ * without a word, so a longer one is cut here, where it can say so. */
+const ANNOTATION_LIMIT = 4096;
+const CUT_NOTE = " … (more in the job log)";
+
+function shorten(text: string): string {
+  if (text.length <= ANNOTATION_LIMIT) {
+    return text;
+  }
+  return (
+    text
+      .slice(0, ANNOTATION_LIMIT - CUT_NOTE.length)
+      // The first half of a character the cut went through, such as an emoji.
+      .replace(/[\uD800-\uDBFF]$/, "") + CUT_NOTE
+  );
+}
+
+function annotate(
+  ctx: Context,
+  kind: keyof typeof TITLES,
+  summary: string,
+): void {
+  ctx.stderr.write(formatAnnotation("error", TITLES[kind], shorten(summary)));
+}
+
+/** The text as it is, but never obeyed. GitHub runs a line of output that
+ * starts with `::` or holds `##[` as a command, and a pull request chooses
+ * its file names, line breaks included: one could hide this job's output or
+ * raise annotations of its own. The word that turns commands back on is
+ * random, so no file name can hold it. */
+function withCommandsOff(text: string): string {
+  if (!/::|##\[/.test(text)) {
+    return text;
+  }
+  const resume = randomUUID();
+  return `::stop-commands::${resume}\n${text}::${resume}::\n`;
+}
+
+/** Writes a failure's full text, after its annotation when in Actions. Both
+ * go to the same stream, annotation first: GitHub reads the two streams in
+ * no fixed order, and would skip an annotation it met with commands off. */
+function reportFailure(
+  ctx: Context,
+  kind: keyof typeof TITLES,
+  log: string,
+  summary = log.replace(/^judge: /, "").trimEnd(),
+): void {
+  if (ctx.env.GITHUB_ACTIONS !== "true") {
+    ctx.stderr.write(log);
+    return;
+  }
+  annotate(ctx, kind, summary);
+  ctx.stderr.write(withCommandsOff(log));
+}
+
+/** The refusal in short. The findings come last because a long annotation
+ * is cut off at the end. */
+function summariseCheckChanges(findings: readonly string[]): string {
+  return [
+    "This pull request changes the checks that judge it, so the maintainer " +
+      "decides. The job log says what to do next.",
+    ...findings,
+  ].join("\n");
+}
+
+async function judgePullRequest(
   args: readonly string[],
   ctx: Context,
 ): Promise<number> {
   const flag = parsePrFlag(args);
   if (typeof flag === "string") {
-    ctx.stderr.write(`judge: ${flag}\n`);
+    reportFailure(ctx, "usage", `judge: ${flag}\n`);
     return 2;
   }
   const number = flag ?? (await prFromEvent(ctx));
   const repo = await repoFrom(ctx);
   if (number === undefined || repo === undefined) {
-    ctx.stderr.write(NO_PULL_REQUEST);
+    reportFailure(ctx, "usage", NO_PULL_REQUEST);
     return 2;
   }
   const token = tokenFrom(ctx);
   if (token === undefined && ctx.env.GITHUB_ACTIONS === "true") {
-    ctx.stderr.write(NEEDS_TOKEN);
+    reportFailure(ctx, "operational", NEEDS_TOKEN);
     return 1;
   }
   const api = ctx.env.GITHUB_API_URL;
@@ -170,8 +259,10 @@ async function runJudge(
   };
 
   const cantRead = (reason: string): number => {
-    ctx.stderr.write(
-      `judge: could not read pull request #${String(number)} from GitHub: ${reason}. ` +
+    reportFailure(
+      ctx,
+      "operational",
+      `judge: could not read pull request #${String(number)} from GitHub: ${withoutToken(ctx, reason)}. ` +
         "The judge doesn't pass what it hasn't read: run the job again once " +
         "GitHub answers.\n",
     );
@@ -186,8 +277,11 @@ async function runJudge(
   const findings = findCheckChanges(changes);
 
   if (findings.length > 0) {
-    ctx.stderr.write(
+    reportFailure(
+      ctx,
+      "referred",
       formatCheckChanges(findings, pinBumpDisclosure(changes, paths), baseRef),
+      summariseCheckChanges(findings),
     );
     return 1;
   }
@@ -196,6 +290,25 @@ async function runJudge(
       `(its head ${headSha.slice(0, 7)} compared with ${baseRef} at ${baseSha.slice(0, 7)}).\n`,
   );
   return 0;
+}
+
+/** An error nothing below expects, such as an event file that can't be read,
+ * still ends the run the way it always has, with Node printing it. In
+ * Actions it is annotated first, like every other failure. */
+async function runJudge(
+  args: readonly string[],
+  ctx: Context,
+): Promise<number> {
+  try {
+    return await judgePullRequest(args, ctx);
+  } catch (error) {
+    if (ctx.env.GITHUB_ACTIONS === "true") {
+      const reason = error instanceof Error ? error.message : String(error);
+      const summary = `the judge stopped on an unexpected error: ${reason}`;
+      annotate(ctx, "operational", withoutToken(ctx, summary));
+    }
+    throw error;
+  }
 }
 
 export const judgeCommand: CommandEntry = {
