@@ -220,7 +220,10 @@ for (const linked of ["hook", "hooks folder"] as const) {
         const { status, err } = await check(dir);
         assert.equal(status, "failed");
         assert.match(err, NOT_EXECUTABLE);
-        const advised = /^ {4}fix: run `(chmod .*)`$/m.exec(err)?.[1];
+        const advised =
+          /^ {4}fix: run `(chmod .*)`, which changes the file the link leads to$/m.exec(
+            err,
+          )?.[1];
         assert.ok(advised !== undefined, err);
         execFileSync("sh", ["-c", advised]);
         assert.equal((await check(dir)).status, "passed");

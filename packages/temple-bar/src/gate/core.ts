@@ -109,7 +109,7 @@ async function executableFix(
     return `run \`${HOOK_INSTALL}\` to make it executable again`;
   }
   const quoted = path.join(gitDir, "hooks", name).replaceAll("'", "'\\''");
-  return `run \`chmod a+x '${quoted}'\``;
+  return `run \`chmod a+x '${quoted}'\`, which changes the file the link leads to`;
 }
 
 async function checkHooks(
