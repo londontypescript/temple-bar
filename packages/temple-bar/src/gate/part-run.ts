@@ -22,6 +22,7 @@ import {
 import { exitCodeOf, prepare, runEntries, type Prepared } from "./plan-run.ts";
 import { writeReport } from "./report.ts";
 import type { GateTools } from "./tools.ts";
+import { withTreeOutcome, type TreeGuard } from "./tree-guard.ts";
 
 export interface PartOptions {
   readonly part: string;
@@ -65,6 +66,7 @@ export async function runPart(
   ctx: Context,
   tools: GateTools,
   files: PartFiles,
+  guard: TreeGuard,
   options: PartOptions,
 ): Promise<number> {
   requireActionsRun(ctx, "--part");
@@ -87,9 +89,16 @@ export async function runPart(
     "--part",
   );
 
-  const run = await runEntries(ctx, prepared, tools, entries);
+  const checked = await runEntries(ctx, prepared, tools, entries);
+  const treeFailure = await guard.settle();
+  const run = withTreeOutcome(checked, treeFailure);
   writeReport(ctx, run.outcomes);
   const exitCode = exitCodeOf(run);
+  if (treeFailure !== undefined) {
+    // No report, whatever the checks said: their outcomes describe files
+    // that changed under them.
+    return exitCode;
+  }
   const report = buildPartReport(
     identity,
     options.part,

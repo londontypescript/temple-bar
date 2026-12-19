@@ -41,6 +41,13 @@ function markerScript(name: string, extra = ""): string {
   return `node -e "require('fs').writeFileSync('${name}.marker', '1')${extra ? `; ${extra}` : ""}"`;
 }
 
+/** Has git ignore the marker files, as a project does with whatever its own
+ * scripts write: the gate fails when a file git lists changes while it
+ * runs. Written before installCore, which adds setup's lines to it. */
+function ignoreMarkers(dir: string): void {
+  writeFileSync(path.join(dir, ".gitignore"), "*.marker\n");
+}
+
 void test("gate e2e: a passing project (every required script passes) exits 0, listing each check", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-gate-pass-"));
   try {
@@ -52,6 +59,7 @@ void test("gate e2e: a passing project (every required script passes) exits 0, l
       test: markerScript("test"),
     });
     writeFileSync(path.join(dir, "index.js"), "module.exports = 1;\n");
+    ignoreMarkers(dir);
     await installCore(dir);
     stageAll(dir);
 
@@ -91,6 +99,7 @@ void test("gate e2e: a failing test script exits 1, but the other scripts still 
       test: markerScript("test", "process.exit(1)"),
     });
     writeFileSync(path.join(dir, "index.js"), "module.exports = 1;\n");
+    ignoreMarkers(dir);
     await installCore(dir);
     stageAll(dir);
 
@@ -169,6 +178,7 @@ void test("gate e2e: scripts that exist still run when another is missing or doe
       test: markerScript("test", "process.exit(1)"),
     });
     writeFileSync(path.join(dir, "index.js"), "module.exports = 1;\n");
+    ignoreMarkers(dir);
     await installCore(dir);
     stageAll(dir);
 

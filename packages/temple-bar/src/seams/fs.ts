@@ -13,6 +13,24 @@ export interface DirEntry {
   readonly kind: Exclude<PathKind, "missing">;
 }
 
+/** What the filesystem keeps about one entry, read from the entry itself
+ * (`lstat`). Two equal stamps mean nothing wrote to it in between, as far
+ * as the disk's clock can tell. Every number is a bigint: times in
+ * nanoseconds and Windows' file ids are larger than a number holds
+ * exactly. */
+export interface EntryStamp {
+  readonly kind: DirEntry["kind"];
+  /** With `inode`, which entry this is: a file put in another's place has
+   * a different pair. */
+  readonly device: bigint;
+  readonly inode: bigint;
+  readonly size: bigint;
+  readonly mtimeNs: bigint;
+  /** When the entry last changed in any way: a rename, a permission change
+   * and setting `mtimeNs` back all move it. */
+  readonly ctimeNs: bigint;
+}
+
 export interface FsSeam {
   /** Classifies the entry itself, never following links. Only ENOENT is missing. */
   classify(path: string): Promise<PathKind>;
@@ -22,6 +40,10 @@ export interface FsSeam {
    * Resolves undefined when the entry doesn't exist; rejects on any other
    * error, so a caller can't mistake "couldn't look" for "same device". */
   deviceId(path: string): Promise<bigint | undefined>;
+  /** The entry's stamp, never following a link. Undefined when nothing is
+   * there, a path through something that isn't a folder included; rejects
+   * on any other error. */
+  stamp(path: string): Promise<EntryStamp | undefined>;
   /** The entries of a folder, each with its kind read from the entry
    * itself: a link is a link, never its target's kind. Undefined when the
    * folder doesn't exist; rejects on any other error. */
@@ -56,15 +78,23 @@ function isErrnoException(value: unknown): value is NodeJS.ErrnoException {
   return value instanceof Error && "code" in value;
 }
 
+/** What an entry is, from its own lstat or folder listing. */
+function kindOf(entry: {
+  isSymbolicLink(): boolean;
+  isFile(): boolean;
+  isDirectory(): boolean;
+}): DirEntry["kind"] {
+  if (entry.isSymbolicLink()) return "symlink";
+  if (entry.isFile()) return "file";
+  if (entry.isDirectory()) return "directory";
+  return "other";
+}
+
 export function createFsSeam(): FsSeam {
   return {
     async classify(path) {
       try {
-        const entry = await fsp.lstat(path);
-        if (entry.isSymbolicLink()) return "symlink";
-        if (entry.isFile()) return "file";
-        if (entry.isDirectory()) return "directory";
-        return "other";
+        return kindOf(await fsp.lstat(path));
       } catch (error) {
         if (isErrnoException(error) && error.code === "ENOENT")
           return "missing";
@@ -82,19 +112,34 @@ export function createFsSeam(): FsSeam {
         throw error;
       }
     },
+    async stamp(path) {
+      try {
+        const entry = await fsp.lstat(path, { bigint: true });
+        return {
+          kind: kindOf(entry),
+          device: entry.dev,
+          inode: entry.ino,
+          size: entry.size,
+          mtimeNs: entry.mtimeNs,
+          ctimeNs: entry.ctimeNs,
+        };
+      } catch (error) {
+        // ENOTDIR: a folder on the way is now a file, so nothing is there.
+        if (
+          isErrnoException(error) &&
+          (error.code === "ENOENT" || error.code === "ENOTDIR")
+        )
+          return undefined;
+        throw error;
+      }
+    },
     async readdir(path) {
       try {
         // Dirent kinds come from the entry itself, as lstat would.
         const entries = await fsp.readdir(path, { withFileTypes: true });
         return entries.map((entry) => ({
           name: entry.name,
-          kind: entry.isSymbolicLink()
-            ? "symlink"
-            : entry.isFile()
-              ? "file"
-              : entry.isDirectory()
-                ? "directory"
-                : "other",
+          kind: kindOf(entry),
         }));
       } catch (error) {
         if (isErrnoException(error) && error.code === "ENOENT")

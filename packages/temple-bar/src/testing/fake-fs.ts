@@ -12,7 +12,7 @@ import {
   sep,
 } from "node:path";
 
-import type { FsSeam } from "../seams/fs.ts";
+import type { EntryStamp, FsSeam } from "../seams/fs.ts";
 
 interface RecordedWrite {
   /** Normalised like PathMap's keys: compare with path.normalize(...). */
@@ -36,6 +36,8 @@ export interface FakeFs extends FsSeam {
   readonly realpaths: Map<string, string>;
   /** Paths whose realpath fails with the given error. */
   readonly realpathErrors: Map<string, Error>;
+  /** Paths whose stamp fails with the given error. */
+  readonly stampErrors: Map<string, Error>;
   /** Glob patterns whose expansion fails with the given error. */
   readonly globErrors: Map<string, Error>;
 }
@@ -56,6 +58,26 @@ class PathMap extends Map<string, string> {
   }
   override delete(key: string): boolean {
     return super.delete(normalize(key));
+  }
+}
+
+/** Files as a disk stamps them: every `set` moves the entry's times, one of
+ * the same text included, and an entry deleted and made again is another
+ * entry. Built empty, then filled: a Map given its entries would call `set`
+ * before `stamps` exists. */
+class StampedMap extends PathMap {
+  readonly stamps = new Map<string, { inode: bigint; changed: bigint }>();
+  /** Nanoseconds since 1970, as a real stamp is: too large for a number. */
+  private clock = 1_790_000_000_000_000_000n;
+  override set(key: string, value: string): this {
+    this.clock += 1n;
+    const inode = this.stamps.get(normalize(key))?.inode ?? this.clock;
+    this.stamps.set(normalize(key), { inode, changed: this.clock });
+    return super.set(key, value);
+  }
+  override delete(key: string): boolean {
+    this.stamps.delete(normalize(key));
+    return super.delete(key);
   }
 }
 
@@ -80,14 +102,16 @@ function linkedPath(path: string, target: string): string {
 }
 
 export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
-  const files = new PathMap(Object.entries(initial));
+  const files = new StampedMap();
+  for (const [path, text] of Object.entries(initial)) files.set(path, text);
   const writes: RecordedWrite[] = [];
   const symlinks = new PathSet();
-  const linkTargets = new PathMap();
+  const linkTargets = new StampedMap();
   const directories = new PathSet();
   const classificationErrors = new Map<string, Error>();
   const realpaths = new PathMap();
   const realpathErrors = new Map<string, Error>();
+  const stampErrors = new Map<string, Error>();
   const globErrors = new Map<string, Error>();
   const exists = (entry: string): boolean => {
     const folder = normalize(`${entry}/`);
@@ -96,6 +120,20 @@ export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
       directories.has(entry) ||
       [...files.keys(), ...directories].some((f) => f.startsWith(folder))
     );
+  };
+  const kindOf = (path: string): "missing" | EntryStamp["kind"] => {
+    if (symlinks.has(path) || linkTargets.has(path)) return "symlink";
+    if (files.has(path)) return "file";
+    const prefix = normalize(`${path}/`);
+    return directories.has(path) ||
+      [
+        ...files.keys(),
+        ...linkTargets.keys(),
+        ...symlinks,
+        ...directories,
+      ].some((file) => file.startsWith(prefix))
+      ? "directory"
+      : "missing";
   };
   return {
     files,
@@ -106,25 +144,30 @@ export function createFakeFs(initial: Record<string, string> = {}): FakeFs {
     classificationErrors,
     realpaths,
     realpathErrors,
+    stampErrors,
     globErrors,
     classify(path) {
       const error = classificationErrors.get(normalize(path));
+      return error === undefined
+        ? Promise.resolve(kindOf(path))
+        : Promise.reject(error);
+    },
+    stamp(path) {
+      const error = stampErrors.get(normalize(path));
       if (error !== undefined) return Promise.reject(error);
-      if (symlinks.has(path) || linkTargets.has(path))
-        return Promise.resolve("symlink");
-      if (files.has(path)) return Promise.resolve("file");
-      const prefix = normalize(`${path}/`);
-      return Promise.resolve(
-        directories.has(path) ||
-          [
-            ...files.keys(),
-            ...linkTargets.keys(),
-            ...symlinks,
-            ...directories,
-          ].some((file) => file.startsWith(prefix))
-          ? "directory"
-          : "missing",
-      );
+      const kind = kindOf(path);
+      if (kind === "missing") return Promise.resolve(undefined);
+      const key = normalize(path);
+      const text = linkTargets.get(path) ?? files.get(path) ?? "";
+      const kept = linkTargets.stamps.get(key) ?? files.stamps.get(key);
+      return Promise.resolve({
+        kind,
+        device: 1n,
+        inode: kept?.inode ?? 1n,
+        size: BigInt(Buffer.byteLength(text)),
+        mtimeNs: kept?.changed ?? 0n,
+        ctimeNs: kept?.changed ?? 0n,
+      });
     },
     readlink(path) {
       const target = linkTargets.get(path);
