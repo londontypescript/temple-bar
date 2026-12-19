@@ -139,12 +139,11 @@ void test("lockfile: a blank line or comment inside an entry neither ends it nor
   ];
   const last = "      knip: 6.39.0\n";
   for (const between of ["# note\n", "  # note\n", "      # note\n", "\n"]) {
+    // The same on both sides, so only the line after it can be the change.
+    const having = (version: string): string =>
+      before.replace(last, `${last}${between}      other: ${version}\n`);
     assert.deepEqual(
-      lockfileFindings(
-        NAME,
-        before,
-        before.replace(last, `${last}${between}      other: 1.0.0\n`),
-      ),
+      lockfileFindings(NAME, having("1.0.0"), having("2.0.0")),
       changed,
       JSON.stringify(between),
     );
@@ -182,6 +181,56 @@ void test("lockfile: whitespace YAML reads as content, or pnpm never indents wit
       "pnpm-lock.yaml: line 23 here uses YAML pnpm doesn't write, so the judge can't tell whether it changes temple-bar's entries",
     ],
   );
+});
+
+const unreadable = (line: number, side = "here"): string[] => [
+  `pnpm-lock.yaml: line ${String(line)} ${side} uses YAML pnpm doesn't write, so the judge can't tell whether it changes temple-bar's entries`,
+];
+
+void test("lockfile: a byte order mark hides nothing on the first line", () => {
+  const before = lockfile();
+  const bom = "\uFEFF";
+  assert.deepEqual(lockfileFindings(NAME, before, bom + before), []);
+  for (const first of ["&anchor\n", "%YAML 1.2\n"]) {
+    assert.deepEqual(
+      lockfileFindings(NAME, before, bom + first + before),
+      unreadable(1),
+      first,
+    );
+  }
+  // pnpm reads past a second mark as well.
+  assert.deepEqual(
+    lockfileFindings(NAME, before, `${bom}${bom}&anchor\n${before}`),
+    unreadable(1),
+  );
+});
+
+void test("lockfile: a carriage return on its own, which ends a line in YAML, is refused wherever it is", () => {
+  const before = lockfile();
+  // One comment to a reader that splits on newlines, a section to pnpm.
+  const hidden = `${before}# note\r\rpatchedDependencies:\r  '${NAME}@0.0.7':\r    path: x.patch\r`;
+  const hiddenLine = before.split("\n").length;
+  assert.deepEqual(
+    lockfileFindings(NAME, before, hidden),
+    unreadable(hiddenLine),
+  );
+  assert.deepEqual(
+    lockfileFindings(NAME, hidden, before),
+    unreadable(hiddenLine, "on the base branch"),
+  );
+  // Inside temple-bar's own entry, even the same on both sides.
+  const inside = before.replace(
+    "    hasBin: true",
+    "    # note\r    hasBin: true",
+  );
+  assert.deepEqual(
+    lockfileFindings(NAME, inside, inside),
+    unreadable(23, "on the base branch"),
+  );
+  // Before a newline it is part of an ordinary Windows line ending.
+  const windows = before.replaceAll("\n", "\r\n");
+  assert.deepEqual(lockfileFindings(NAME, before, windows), []);
+  assert.deepEqual(lockfileFindings(NAME, windows, windows), []);
 });
 
 void test("lockfile: YAML that could hide temple-bar's name fails closed, naming the line", () => {

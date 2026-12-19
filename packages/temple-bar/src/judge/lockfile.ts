@@ -11,10 +11,12 @@
 // This reads the lockfile as text, never runs anything from it, and needs
 // no YAML library. It understands the YAML pnpm writes: block mappings, one
 // key per line, quoted or plain keys, and flow mappings that open and close
-// on one line. YAML that could hide temple-bar's name from a text search
-// (escapes, anchors and aliases, tags, explicit keys, flow mappings across
-// lines) is something pnpm never writes, so finding any is treated as a
-// change the judge can't read, and the judge fails closed.
+// on one line. The YAML it looks for that could hide temple-bar's name from
+// a text search (escapes, anchors and aliases, tags, explicit keys, flow
+// mappings across lines, carriage returns that end a line on their own) is
+// something pnpm never writes, so finding any is treated as a change the
+// judge can't read, and the judge fails closed. It isn't a YAML parser: a
+// value on a parent's own line, or a `---` between documents, isn't compared.
 
 export const LOCKFILE = "pnpm-lock.yaml";
 
@@ -86,8 +88,8 @@ function lastLineOf(
 ): { readonly last: number } | { readonly unreadable: number } {
   const indent = indentOf(lines[start] ?? "");
   let last = start;
-  for (const [offset, line] of lines.slice(start + 1).entries()) {
-    const at = start + 1 + offset;
+  for (let at = start + 1; at < lines.length; at++) {
+    const line = lines[at] ?? "";
     const content = line.slice(indentOf(line));
     if (isBlank(content)) {
       continue;
@@ -106,7 +108,23 @@ function lastLineOf(
   return { last };
 }
 
-function readEntries(text: string, name: string): Read {
+/** The text's first line that can't be split into lines the way YAML does,
+ * counted from 1 as Git counts lines, or undefined when there is none. YAML
+ * also ends a line at a carriage return on its own, so what looks like one
+ * comment here could hold a whole section. */
+function unsplittableLine(text: string): number | undefined {
+  const at = text.search(/\r(?!\n)/);
+  return at < 0 ? undefined : text.slice(0, at).split("\n").length;
+}
+
+function readEntries(source: string, name: string): Read {
+  // One byte order mark at the start isn't content. pnpm drops a second one
+  // too, but never writes one, so that is refused rather than read past.
+  const text = source.replace(/^\uFEFF/, "");
+  const unsplittable = text.startsWith("\uFEFF") ? 1 : unsplittableLine(text);
+  if (unsplittable !== undefined) {
+    return { ok: false, line: unsplittable };
+  }
   const lines = text.split(/\r?\n/);
   const entries: Entries = new Map();
   const parents: { indent: number; key: string }[] = [];
