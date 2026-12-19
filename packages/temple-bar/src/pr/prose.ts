@@ -1,9 +1,21 @@
-// Reads a pull request description the way GitHub renders it, keeping only
-// the prose. HTML comments, code blocks and code spans are where templates
-// put placeholders and where people paste examples, so text inside them
-// neither closes an issue nor counts as a written reason. Every check that
-// reads the description goes through this one scan, so they can't disagree
-// about which text is real.
+// Reads a pull request description the way GitHub renders it. HTML comments,
+// code blocks and code spans are where templates put placeholders and where
+// people paste examples, so text inside them neither closes an issue nor
+// counts as a written reason, and a bullet there is no change. Everything
+// that reads the description goes through this one scan, so no two readers
+// can disagree about which text is real. They differ only in what they need
+// back: the checks read it with code spans masked (`proseLines`), and the
+// squash message copies it as written (`visibleLines`).
+//
+// The rules for quotes, list items, fences and indented code are
+// CommonMark's. These parts of it are left out, because a description rarely
+// needs them:
+//   - a heading or a rule (`---`) is read as a paragraph;
+//   - a code span is only found within one line;
+//   - a fence counts inside an HTML block such as `<details>`, even without
+//     the blank line GitHub wants before it;
+//   - any number starts a list item below a paragraph, where CommonMark
+//     takes only 1, and an item may start with more than one blank line.
 
 /** Stands in for a code span. It is not whitespace, so a line whose only
  * content is code still has content; and it is not a word character or
@@ -15,40 +27,106 @@ export const CODE_SPAN = "\uE000";
  * by at most three spaces. A backtick fence's info string can't hold a
  * backtick, or the line is inline code instead. */
 const FENCE_OPEN = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
-const INDENTED_CODE = /^(?: {4}|\t| {1,3}\t)/;
-const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+const INDENTED_CODE = /^ {4}/;
+const QUOTE_MARKER = /^ {0,3}> ?/;
+const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?= |$)/;
+const COMMENT_BLOCK = /^ {0,3}<!--/;
 
 interface Fence {
   readonly marker: string;
   readonly length: number;
 }
 
+/** A fence closes on a run of its own character at least as long as the one
+ * that opened it, indented by at most three spaces, with nothing after. */
 function closesFence(line: string, fence: Fence): boolean {
-  const match = /^ {0,3}(`+|~+)[ \t]*$/.exec(line);
-  const run = match?.[1];
+  const run = /^ {0,3}(`+|~+) *$/.exec(line)?.[1];
   return run?.startsWith(fence.marker) === true && run.length >= fence.length;
 }
 
+/** What a line can be inside: a blockquote, or a list item, given as the
+ * number of columns its content is indented by. */
+type Container = "quote" | number;
+
+/** The line as its container's content sees it, without the `>` or the
+ * item's indentation; undefined when the line isn't in the container. A
+ * blank line never ends a list item, and always ends a quote. */
+function within(container: Container, line: string): string | undefined {
+  if (container === "quote") {
+    const marker = QUOTE_MARKER.exec(line)?.[0];
+    return marker === undefined ? undefined : line.slice(marker.length);
+  }
+  if (line.trim() === "") {
+    return "";
+  }
+  return line.startsWith(" ".repeat(container))
+    ? line.slice(container)
+    : undefined;
+}
+
+/** The quotes and list items that start on this line, outermost first, and
+ * what is left of the line inside them. */
+function startContainers(line: string): {
+  readonly started: readonly Container[];
+  readonly rest: string;
+} {
+  const started: Container[] = [];
+  let rest = line;
+  for (;;) {
+    const quoted = within("quote", rest);
+    if (quoted !== undefined) {
+      started.push("quote");
+      rest = quoted;
+      continue;
+    }
+    const marker = LIST_MARKER.exec(rest)?.[0];
+    if (marker === undefined) {
+      return { started, rest };
+    }
+    // Content starts at the text, unless it is so far along that it is
+    // indented code: then one space belongs to the marker.
+    const gap = rest.slice(marker.length).search(/[^ ]/);
+    const width = marker.length + (gap >= 1 && gap <= 4 ? gap : 1);
+    started.push(width);
+    rest = rest.slice(width);
+  }
+}
+
+/** Tabs as the spaces they stand for, to the next multiple of four columns,
+ * so indentation can be counted. */
+function expandTabs(line: string): string {
+  let out = "";
+  for (const char of line) {
+    out += char === "\t" ? " ".repeat(4 - (out.length % 4)) : char;
+  }
+  return out;
+}
+
 interface Inline {
-  readonly text: string;
+  /** The line with its code spans masked. */
+  readonly masked: string;
+  /** The line as written, less its comments. */
+  readonly visible: string;
   /** True when an HTML comment opened on this line and didn't close. */
   readonly openComment: boolean;
 }
 
-/** Blanks the comments and code spans within one line, left to right, so
+/** Finds the comments and code spans within one line, left to right, so
  * that `<!--` inside a code span stays code and a backtick inside a
- * comment stays hidden. A comment becomes a space rather than nothing, so
- * the words either side of it are never joined into a new one. */
+ * comment stays hidden. In the masked text a comment becomes a space rather
+ * than nothing, so the words either side of it are never joined into a new
+ * one. */
 function inline(line: string): Inline {
-  let text = "";
+  let masked = "";
+  let visible = "";
   let at = 0;
   while (at < line.length) {
     if (line.startsWith("<!--", at)) {
       const end = line.indexOf("-->", at + 4);
       if (end === -1) {
-        return { text, openComment: true };
+        return { masked, visible, openComment: true };
       }
-      text += " ";
+      masked += " ";
       at = end + 3;
       continue;
     }
@@ -60,18 +138,20 @@ function inline(line: string): Inline {
       const close = closingRun(line, at + run, run);
       if (close === -1) {
         // No matching run: the backticks are literal text.
-        text += line.slice(at, at + run);
+        masked += line.slice(at, at + run);
       } else {
-        text += CODE_SPAN;
+        masked += CODE_SPAN;
         run = close + run - at;
       }
+      visible += line.slice(at, at + run);
       at += run;
       continue;
     }
-    text += line.charAt(at);
+    masked += line.charAt(at);
+    visible += line.charAt(at);
     at += 1;
   }
-  return { text, openComment: false };
+  return { masked, visible, openComment: false };
 }
 
 /** Where a backtick run of exactly `length` starts at or after `from`, or
@@ -91,85 +171,133 @@ function closingRun(line: string, from: number, length: number): number {
   return -1;
 }
 
+interface ScannedLine {
+  readonly masked: string;
+  readonly visible: string;
+  /** True when a comment hides the line break before this line, so what is
+   * visible of it carries on the line the comment opened on. */
+  readonly continues: boolean;
+}
+
+const HIDDEN: ScannedLine = { masked: "", visible: "", continues: false };
+
 /**
- * The description's lines with everything GitHub doesn't render as prose
- * replaced: lines inside a comment, a ``` or ~~~ fence, or an indented code
- * block become empty, and comments and code spans within a line are
- * blanked. Line numbers are kept, one output line per input line.
+ * Decides, line by line, what is real text and what is a comment or code.
+ * One result per input line.
  *
- * An unclosed comment or fence hides the rest of the text, as it does when
- * GitHub renders it. Indented lines are code only where they could start
- * a code block: after a blank line, and outside a list, whose indented
- * lines continue its items.
+ * A fence ends at its own closer, or at the first line outside the quote or
+ * list item it is in: an unclosed example in a quote never hides the text
+ * after the quote. With nothing around it, an unclosed fence hides the rest
+ * of the description, as it does when GitHub renders it. A comment
+ * doesn't end with its quote or list item: an unclosed one hides the rest
+ * wherever it opened.
  */
-export function proseLines(text: string): string[] {
-  const out: string[] = [];
+function scan(text: string): ScannedLine[] {
+  const out: ScannedLine[] = [];
+  let containers: readonly Container[] = [];
   let fence: Fence | undefined;
   let inComment = false;
-  let inIndentedCode = false;
-  let inList = false;
-  let previousBlank = true;
+  /** Whether the line above is paragraph text that this one may carry on. */
+  let inParagraph = false;
 
   for (const line of text.split(/\r?\n/)) {
-    const blank = line.trim() === "";
-    let rest = line;
-
-    if (fence !== undefined) {
-      if (closesFence(line, fence)) {
-        fence = undefined;
-      }
-      out.push("");
-      continue;
-    }
-
     if (inComment) {
       const end = line.indexOf("-->");
       if (end === -1) {
-        out.push("");
+        out.push({ ...HIDDEN, continues: true });
         continue;
       }
-      // The comment ends here; the rest of the line is read as prose, and
-      // `inComment` is set again from it below.
-      rest = ` ${line.slice(end + 3)}`;
-    } else {
-      if (inIndentedCode && !blank && !INDENTED_CODE.test(line)) {
-        inIndentedCode = false;
-      }
-      if (
-        !inIndentedCode &&
-        previousBlank &&
-        !inList &&
-        INDENTED_CODE.test(line) &&
-        !blank
-      ) {
-        inIndentedCode = true;
-      }
-      if (inIndentedCode) {
-        out.push("");
-        previousBlank = blank;
-        continue;
-      }
-
-      const open = FENCE_OPEN.exec(line)?.[1];
-      if (open !== undefined) {
-        fence = { marker: open[0] ?? "`", length: open.length };
-        out.push("");
-        continue;
-      }
-
-      if (LIST_ITEM.test(line)) {
-        inList = true;
-      } else if (previousBlank && !blank && !/^[ \t]/.test(line)) {
-        // A paragraph that starts at the margin after a blank line ends
-        // any list above it.
-        inList = false;
-      }
+      // The comment ends here; the rest of the line is read as prose.
+      const after = inline(line.slice(end + 3));
+      inComment = after.openComment;
+      out.push({
+        masked: ` ${after.masked}`,
+        visible: after.visible,
+        continues: true,
+      });
+      continue;
     }
 
-    const result = inline(rest);
-    inComment = result.openComment;
-    out.push(result.text);
-    previousBlank = blank;
+    let inside = expandTabs(line);
+    let depth = 0;
+    for (const container of containers) {
+      const content = within(container, inside);
+      if (content === undefined) {
+        break;
+      }
+      inside = content;
+      depth += 1;
+    }
+
+    if (fence !== undefined) {
+      if (depth === containers.length) {
+        if (closesFence(inside, fence)) {
+          fence = undefined;
+        }
+        out.push(HIDDEN);
+        continue;
+      }
+      // The line is outside the fence's quote or list item, so the fence
+      // has ended and the line is read like any other.
+      fence = undefined;
+    }
+
+    const { started, rest } = startContainers(inside);
+    const blank = rest.trim() === "";
+    const opener = FENCE_OPEN.exec(rest)?.[1];
+    const commentBlock = COMMENT_BLOCK.test(rest);
+    // Paragraph text may carry on without its quote's `>` or its item's
+    // indentation, so such a line leaves both open, and however far it is
+    // indented it isn't code.
+    const carriesOn =
+      inParagraph &&
+      !blank &&
+      started.length === 0 &&
+      opener === undefined &&
+      !commentBlock;
+    if (!carriesOn) {
+      containers = [...containers.slice(0, depth), ...started];
+    }
+
+    if (opener !== undefined) {
+      fence = { marker: opener.charAt(0), length: opener.length };
+      inParagraph = false;
+      out.push(HIDDEN);
+      continue;
+    }
+    if (!carriesOn && !blank && INDENTED_CODE.test(rest)) {
+      inParagraph = false;
+      out.push(HIDDEN);
+      continue;
+    }
+
+    const { masked, visible, openComment } = inline(line);
+    inComment = openComment;
+    inParagraph = !blank && !commentBlock;
+    out.push({ masked, visible, continues: false });
+  }
+  return out;
+}
+
+/** The description for the checks: one output line per input line, with
+ * every comment and code block blanked and each code span replaced by
+ * `CODE_SPAN`. */
+export function proseLines(text: string): string[] {
+  return scan(text).map((line) => line.masked);
+}
+
+/** The description for a reader that copies it: the source text, code spans
+ * included, without its comments. A code block leaves blank lines, and a
+ * comment over several lines leaves none, because GitHub shows the text
+ * either side of it as one line. */
+export function visibleLines(text: string): string[] {
+  const out: string[] = [];
+  for (const { visible, continues } of scan(text)) {
+    if (continues) {
+      out.push(`${out.pop() ?? ""}${visible}`);
+    } else {
+      out.push(visible);
+    }
   }
   return out;
 }

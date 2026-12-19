@@ -231,3 +231,90 @@ void test("topLevelBullets skips bullets inside comments and fenced code, and af
     ["kept", "also kept"],
   );
 });
+
+/** The squash commit's body for a description of these lines, with no
+ * trailers. */
+function bodyOf(...lines: string[]): string {
+  return buildSquashMessage(
+    { number: 12, title: "fix: x", body: lines.join("\n") },
+    { coAuthors: [], reviewers: [] },
+  ).body;
+}
+
+void test("bullets keep their code spans as written", () => {
+  assert.equal(
+    bodyOf(
+      "- an ordinary change",
+      "- `code only`",
+      "- wraps onto `pnpm merge <N>`",
+      "  and then ``a `quoted` span``",
+      "- skips ``` and ~~~ fences and `<!--` markers",
+      "- last",
+    ),
+    [
+      "- an ordinary change",
+      "- `code only`",
+      "- wraps onto `pnpm merge <N>` and then ``a `quoted` span``",
+      "- skips ``` and ~~~ fences and `<!--` markers",
+      "- last",
+    ].join("\n"),
+  );
+});
+
+void test("a comment inside a bullet is left out and the rest of the bullet kept", () => {
+  assert.equal(
+    bodyOf(
+      "- one<!-- why -->, and more",
+      "- two<!-- a note",
+      "- hidden",
+      "-->, carried on",
+      "  and wrapped",
+      "- three",
+    ),
+    "- one, and more\n- two, carried on and wrapped\n- three",
+  );
+});
+
+void test("nested bullets and examples in either fence style are left out", () => {
+  for (const fence of ["```", "~~~"]) {
+    assert.equal(
+      bodyOf(
+        "Intro.",
+        "",
+        "- one",
+        "  - nested",
+        `    ${fence}md`,
+        "    - nested example",
+        `    ${fence}`,
+        "  1. numbered",
+        `${fence}md`,
+        "- example",
+        fence,
+        "- two",
+        `  ${fence}`,
+        "- unindented, so it ends the item and its fence",
+        "- three",
+        "",
+        fence,
+        "- after an unclosed fence",
+      ),
+      "- one\n- two\n- unindented, so it ends the item and its fence\n- three",
+      fence,
+    );
+  }
+});
+
+void test("a quoted example never hides the bullets after the quote", () => {
+  for (const fence of ["```", "~~~"]) {
+    const closed = [`> ${fence}`, "> - example", `> ${fence}`];
+    const unclosed = [`> ${fence}`, "> - example"];
+    const nested = [`> > ${fence}`, "> > - example", "> - quoted"];
+    for (const quote of [closed, unclosed, nested]) {
+      assert.equal(
+        bodyOf("- one", "", ...quote, "- right after", "", "- last"),
+        "- one\n- right after\n- last",
+        quote.join("\n"),
+      );
+    }
+  }
+});

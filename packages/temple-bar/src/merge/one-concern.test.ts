@@ -65,6 +65,33 @@ void test("a One concern line inside a comment or code does not count", () => {
   }
 });
 
+void test("a One concern line inside a quoted fence does not count", () => {
+  for (const body of [
+    "> ```\n> One concern: example.\n> ```",
+    "> ~~~\n> One concern: example.\n> ~~~",
+    "> ```\n> One concern: example.",
+    "> > ```\n> > One concern: example.\n> > ```",
+    "- > ```\n  > One concern: example.",
+    "```\n> One concern: example.\n```",
+    "```\nunclosed\n\nOne concern: hidden with the rest.",
+  ]) {
+    assert.equal(hasOneConcernLine(body), false, body);
+  }
+});
+
+void test("the line counts after a quoted fence, closed or not", () => {
+  for (const body of [
+    "> ```\n> example\n> ```\nOne concern: same cause.",
+    "> ```\n> example\n> ```\n> One concern: same cause.",
+    "> ```\n> example\nOne concern: same cause.",
+    "> ~~~\n> example\n\nOne concern: same cause.",
+    "> > ```\n> > example\n> One concern: same cause.",
+    "> > One concern: same cause.",
+  ]) {
+    assert.equal(hasOneConcernLine(body), true, body);
+  }
+});
+
 void test("the line counts again once a comment or fence has closed", () => {
   assert.equal(
     hasOneConcernLine("<!-- why -->\n```\ncode\n```\nOne concern: same cause."),
