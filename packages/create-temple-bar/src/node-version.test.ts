@@ -26,7 +26,7 @@ void test("Node 24 and 25 are refused, with Node 26 named as the fix", () => {
     assert.match(
       nodeTooOldMessage(version, "/n") ?? "not refused",
       /Fix: give the tool that ran this command .* a Node 26 or newer on its PATH/,
-      version,
+      `Node ${version} must be refused`,
     );
   }
 });

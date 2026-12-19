@@ -56,7 +56,7 @@ void test("engines.node: a plain >= below the minimum is raised and reported", a
     ">=25",
   ]) {
     const { written, outcome } = await runStep({ engines: { node: low } });
-    assert.deepEqual(written.engines, { node: ">=26" }, low);
+    assert.deepEqual(written.engines, { node: ">=26" }, `${low} is raised`);
     assert.deepEqual(outcome.node, { kind: "raised", from: low }, low);
   }
 });
