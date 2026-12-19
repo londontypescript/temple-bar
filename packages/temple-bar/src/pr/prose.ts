@@ -14,8 +14,7 @@
 //   - a code span is only found within one line;
 //   - a fence counts inside an HTML block such as `<details>`, even without
 //     the blank line GitHub wants before it;
-//   - any number starts a list item below a paragraph, where CommonMark
-//     takes only 1, and an item may start with more than one blank line.
+//   - a list item may start with more than one blank line.
 
 /** Stands in for a code span. It is not whitespace, so a line whose only
  * content is code still has content; and it is not a word character or
@@ -30,6 +29,12 @@ const FENCE_OPEN = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 const INDENTED_CODE = /^ {4}/;
 const QUOTE_MARKER = /^ {0,3}> ?/;
 const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?= |$)/;
+/** A list item right under paragraph text, with no blank line between, has to
+ * be a bullet or start at 1, and have content: otherwise a wrapped sentence
+ * whose next line starts "2." or "-" would turn into a list. */
+const LIST_MARKER_UNDER_PARAGRAPH = /^ {0,3}(?:[-*+]|1[.)])(?= +[^ ])/;
+/** The marker of a list item at the margin. */
+const TOP_LEVEL_MARKER = /^(?:[-*+]|\d{1,9}[.)]) /;
 const COMMENT_BLOCK = /^ {0,3}<!--/;
 
 interface Fence {
@@ -65,8 +70,12 @@ function within(container: Container, line: string): string | undefined {
 }
 
 /** The quotes and list items that start on this line, outermost first, and
- * what is left of the line inside them. */
-function startContainers(line: string): {
+ * what is left of the line inside them. `underParagraph` is true when the
+ * line would otherwise carry on the paragraph above it. */
+function startContainers(
+  line: string,
+  underParagraph: boolean,
+): {
   readonly started: readonly Container[];
   readonly rest: string;
 } {
@@ -79,7 +88,11 @@ function startContainers(line: string): {
       rest = quoted;
       continue;
     }
-    const marker = LIST_MARKER.exec(rest)?.[0];
+    const pattern =
+      underParagraph && started.length === 0
+        ? LIST_MARKER_UNDER_PARAGRAPH
+        : LIST_MARKER;
+    const marker = pattern.exec(rest)?.[0];
     if (marker === undefined) {
       return { started, rest };
     }
@@ -113,9 +126,9 @@ interface Inline {
 
 /** Finds the comments and code spans within one line, left to right, so
  * that `<!--` inside a code span stays code and a backtick inside a
- * comment stays hidden. In the masked text a comment becomes a space rather
- * than nothing, so the words either side of it are never joined into a new
- * one. */
+ * comment stays hidden. An escaped backtick or `<` opens neither. In the
+ * masked text a comment becomes a space rather than nothing, so the words
+ * either side of it are never joined into a new one. */
 function inline(line: string): Inline {
   let masked = "";
   let visible = "";
@@ -147,9 +160,11 @@ function inline(line: string): Inline {
       at += run;
       continue;
     }
-    masked += line.charAt(at);
-    visible += line.charAt(at);
-    at += 1;
+    // A backslash takes the character after it along as plain text.
+    const width = /^\\[\\`<]/.test(line.slice(at, at + 2)) ? 2 : 1;
+    masked += line.slice(at, at + width);
+    visible += line.slice(at, at + width);
+    at += width;
   }
   return { masked, visible, openComment: false };
 }
@@ -174,12 +189,21 @@ function closingRun(line: string, from: number, length: number): number {
 interface ScannedLine {
   readonly masked: string;
   readonly visible: string;
-  /** True when a comment hides the line break before this line, so what is
-   * visible of it carries on the line the comment opened on. */
+  /** True when a comment or a code block hides the line break before this
+   * line, so what is visible of it carries on the line that one opened on. */
   readonly continues: boolean;
 }
 
-const HIDDEN: ScannedLine = { masked: "", visible: "", continues: false };
+/** A line inside a comment or code block that opened on a line above. */
+const HIDDEN: ScannedLine = { masked: "", visible: "", continues: true };
+
+/** The line a code block opens on. When a top-level list item starts there
+ * too, its marker stays visible, so the item's text after the block still
+ * belongs to an item. */
+function opensCode(line: string): ScannedLine {
+  const visible = TOP_LEVEL_MARKER.exec(line)?.[0] ?? "";
+  return { masked: "", visible, continues: false };
+}
 
 /**
  * Decides, line by line, what is real text and what is a comment or code.
@@ -199,12 +223,13 @@ function scan(text: string): ScannedLine[] {
   let inComment = false;
   /** Whether the line above is paragraph text that this one may carry on. */
   let inParagraph = false;
+  let inIndentedCode = false;
 
   for (const line of text.split(/\r?\n/)) {
     if (inComment) {
       const end = line.indexOf("-->");
       if (end === -1) {
-        out.push({ ...HIDDEN, continues: true });
+        out.push(HIDDEN);
         continue;
       }
       // The comment ends here; the rest of the line is read as prose.
@@ -242,7 +267,10 @@ function scan(text: string): ScannedLine[] {
       fence = undefined;
     }
 
-    const { started, rest } = startContainers(inside);
+    const { started, rest } = startContainers(
+      inside,
+      inParagraph && depth === containers.length,
+    );
     const blank = rest.trim() === "";
     const opener = FENCE_OPEN.exec(rest)?.[1];
     const commentBlock = COMMENT_BLOCK.test(rest);
@@ -262,14 +290,18 @@ function scan(text: string): ScannedLine[] {
     if (opener !== undefined) {
       fence = { marker: opener.charAt(0), length: opener.length };
       inParagraph = false;
-      out.push(HIDDEN);
+      inIndentedCode = false;
+      out.push(opensCode(line));
       continue;
     }
     if (!carriesOn && !blank && INDENTED_CODE.test(rest)) {
+      const sameBlock = inIndentedCode && started.length === 0;
       inParagraph = false;
-      out.push(HIDDEN);
+      inIndentedCode = true;
+      out.push(sameBlock ? HIDDEN : opensCode(line));
       continue;
     }
+    inIndentedCode = false;
 
     const { masked, visible, openComment } = inline(line);
     inComment = openComment;
@@ -287,9 +319,10 @@ export function proseLines(text: string): string[] {
 }
 
 /** The description for a reader that copies it: the source text, code spans
- * included, without its comments. A code block leaves blank lines, and a
- * comment over several lines leaves none, because GitHub shows the text
- * either side of it as one line. */
+ * included, without its comments and code blocks. A comment over several
+ * lines leaves no line break, because GitHub shows the text either side of
+ * it as one line; a code block leaves one blank line, or the marker of the
+ * top-level list item that opens with it. */
 export function visibleLines(text: string): string[] {
   const out: string[] = [];
   for (const { visible, continues } of scan(text)) {

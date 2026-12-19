@@ -309,7 +309,9 @@ void test("a quoted example never hides the bullets after the quote", () => {
     const closed = [`> ${fence}`, "> - example", `> ${fence}`];
     const unclosed = [`> ${fence}`, "> - example"];
     const nested = [`> > ${fence}`, "> > - example", "> - quoted"];
-    for (const quote of [closed, unclosed, nested]) {
+    // Read as a comment, this one would hide the rest of the description.
+    const marker = [`> ${fence}`, "> <!-- example", `> ${fence}`];
+    for (const quote of [closed, unclosed, nested, marker]) {
       assert.equal(
         bodyOf("- one", "", ...quote, "- right after", "", "- last"),
         "- one\n- right after\n- last",
@@ -317,4 +319,61 @@ void test("a quoted example never hides the bullets after the quote", () => {
       );
     }
   }
+});
+
+void test("a bullet that opens with a code block keeps the text after it", () => {
+  for (const block of [
+    ["- ```sh", "  pnpm install", "", "  pnpm test", "  ```"],
+    ["- ~~~sh", "  pnpm install", "", "  pnpm test", "  ~~~"],
+    ["- > ```sh", "  > pnpm install"],
+    ["-     pnpm install", "      pnpm test"],
+  ]) {
+    const example = block.join("\n");
+    assert.equal(
+      bodyOf(
+        "- one",
+        ...block,
+        "  Restore the missing dependencies,",
+        "  then test.",
+        "- last",
+      ),
+      "- one\n- Restore the missing dependencies, then test.\n- last",
+      example,
+    );
+    assert.equal(bodyOf("- one", ...block, "- last"), "- one\n- last", example);
+    assert.equal(bodyOf(...block), "", example);
+  }
+});
+
+void test("a nested bullet that opens with a code block adds nothing to the one above", () => {
+  for (const nested of ["  - ```", " - ```", "  -     code"]) {
+    assert.equal(
+      bodyOf("- one", nested, "    code", "    ```", "- last"),
+      "- one\n- last",
+      nested,
+    );
+  }
+});
+
+void test("a number under a paragraph is text, so a fence below it ends at its closer", () => {
+  assert.equal(
+    bodyOf(
+      "Context",
+      "2. Example",
+      "   ```md",
+      "- placeholder",
+      "   ```",
+      "- Ship the actual change",
+    ),
+    "- Ship the actual change",
+  );
+});
+
+void test("a comment after an escaped backtick is left out", () => {
+  assert.equal(
+    bodyOf(
+      "- Accept a literal \\` in names <!-- remove `draft` before merging -->",
+    ),
+    "- Accept a literal \\` in names",
+  );
 });

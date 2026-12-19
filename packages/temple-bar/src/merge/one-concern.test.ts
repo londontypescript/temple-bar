@@ -74,6 +74,7 @@ void test("a One concern line inside a quoted fence does not count", () => {
     "- > ```\n  > One concern: example.",
     "```\n> One concern: example.\n```",
     "```\nunclosed\n\nOne concern: hidden with the rest.",
+    "Context\n2. Example\n   ```md\nOne concern: placeholder\n   ```\n- Ship it",
   ]) {
     assert.equal(hasOneConcernLine(body), false, body);
   }

@@ -30,7 +30,8 @@ export function topLevelBullets(body: string): string[] {
       if (/^[-*+] |^\d+[.)] /.test(trimmed)) {
         continue;
       }
-      current = `${current} ${trimmed}`;
+      // A bullet that opens with a code block has no text of its own yet.
+      current = current === "" ? trimmed : `${current} ${trimmed}`;
     } else if (current !== undefined) {
       bullets.push(current);
       current = undefined;

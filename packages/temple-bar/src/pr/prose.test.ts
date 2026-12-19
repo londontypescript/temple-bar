@@ -3,12 +3,15 @@ import test from "node:test";
 
 import { CODE_SPAN, proseLines, visibleLines } from "./prose.ts";
 
-/** The lines of `text` both readers see, blank ones left out. Fails when the
- * two disagree, which no text without comments or code spans may cause. */
+/** The lines of `text` both readers see, leaving out those with nothing but
+ * markers. Fails when the two disagree, which no text without comments or
+ * code spans may cause. */
 function shown(...text: string[]): string[] {
-  const prose = proseLines(text.join("\n"));
-  assert.deepEqual(visibleLines(text.join("\n")), prose);
-  return prose.filter((line) => line.trim() !== "");
+  const [prose = [], visible = []] = [proseLines, visibleLines].map((read) =>
+    read(text.join("\n")).filter((line) => !/^(?:[\s>-]|\d+\. )*$/.test(line)),
+  );
+  assert.deepEqual(visible, prose);
+  return prose;
 }
 
 void test("proseLines keeps one line per input line", () => {
@@ -182,7 +185,7 @@ void test("quotes and list items hold each other", () => {
 void test("indentation is counted from the quote or list item the line is in", () => {
   assert.deepEqual(
     shown("> quote", ">", ">     hidden", "", "- item", "", "      hidden"),
-    ["> quote", ">", "- item"],
+    ["> quote", "- item"],
   );
   assert.deepEqual(shown("-     hidden", "- text"), ["- text"]);
   assert.deepEqual(shown("-\titem", "", "\ttext", "", "\t\thidden"), [
@@ -237,4 +240,38 @@ void test("visibleLines joins the text either side of a comment's line breaks", 
     visibleLines("a <!-- x\nhidden\n--> b <!--\n--> c\nd\n<!-- unclosed\ne"),
     ["a  b  c", "d", ""],
   );
+});
+
+void test("only a bullet or a 1 with content starts a list item right under a paragraph", () => {
+  // Where no item starts, the fence is at the margin and goes on to its own
+  // closer. Where one does, the fence ends with the item.
+  const under = (line: string, ...above: string[]) =>
+    shown(...above, line, "   ```", "   hidden", "text").includes("text");
+  for (const line of ["2. x", "9) x", "-", "1. "]) {
+    assert.equal(under(line, "para"), false, line);
+    assert.equal(under(line, "para", ""), true, line);
+  }
+  for (const line of ["1. x", "1) x", "- x"]) {
+    assert.equal(under(line, "para"), true, line);
+  }
+  // A list that is already open goes on with any number.
+  assert.deepEqual(
+    shown("1. one", "2. ```", "   hidden", "3. three", "on", "4. ~~~", "   no"),
+    ["1. one", "3. three", "on"],
+  );
+});
+
+void test("an escaped backtick or comment marker is literal text", () => {
+  for (const [line, masked, visible] of [
+    ["a \\` b <!-- `c` -->d", "a \\` b  d", "a \\` b d"],
+    ["\\`` b`", "\\`" + CODE_SPAN, "\\`` b`"],
+    ["a \\<!-- b", "a \\<!-- b", "a \\<!-- b"],
+    // An escaped backslash escapes nothing after it, and inside a code span
+    // a backslash is only a character.
+    ["a \\\\`b`", `a \\\\${CODE_SPAN}`, "a \\\\`b`"],
+    ["`a\\` b <!-- ` -->c", `${CODE_SPAN} b  c`, "`a\\` b c"],
+  ] as const) {
+    assert.deepEqual(proseLines(line), [masked], line);
+    assert.deepEqual(visibleLines(line), [visible], line);
+  }
 });
