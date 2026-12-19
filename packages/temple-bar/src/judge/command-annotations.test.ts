@@ -8,60 +8,18 @@ import test from "node:test";
 import type { HttpResult } from "../seams/http.ts";
 import {
   createFakeContext,
-  createFakeFs,
   createFakeHttp,
   createFakeWriter,
   type FakeHttp,
 } from "../testing/fakes.ts";
 import { API } from "../testing/github-from-git.ts";
 import { judgeCommand } from "./command.ts";
-
-const EVENT = "/runner/event.json";
-
-function actionsContext(http: FakeHttp) {
-  const stdout = createFakeWriter();
-  const stderr = createFakeWriter();
-  const ctx = createFakeContext({
-    http,
-    stdout,
-    stderr,
-    fs: createFakeFs({
-      [EVENT]: JSON.stringify({ pull_request: { number: 7 } }),
-    }),
-    env: {
-      GITHUB_ACTIONS: "true",
-      GITHUB_REPOSITORY: "acme/widgets",
-      GITHUB_EVENT_PATH: EVENT,
-      GH_TOKEN: "t0ken",
-    },
-  });
-  return { ctx, stdout, stderr };
-}
-
-const ANNOTATION = /^::error title=([^:,]+)::([^\r\n]*)\n/;
-
-/** The one error annotation a failed run in Actions prints, as GitHub shows
- * it, and the rest of the log without it. */
-function reported(stderr: ReturnType<typeof createFakeWriter>) {
-  const output = stderr.lines.join("");
-  const [line = "", title, data] = ANNOTATION.exec(output) ?? [];
-  assert.ok(
-    title !== undefined && data !== undefined,
-    `no annotation: ${output}`,
-  );
-  const annotations = output
-    .split(/\r\n|\r|\n/)
-    .filter((text) => /^\s*::error\b/.test(text));
-  assert.equal(annotations.length, 1, "one annotation only");
-  const message = data
-    .replaceAll("%0D", "\r")
-    .replaceAll("%0A", "\n")
-    .replaceAll("%25", "%");
-  return { title, message, log: output.slice(line.length) };
-}
-
-const OPERATIONAL = "Judge could not do its work";
-const USAGE = "Judge was started the wrong way";
+import {
+  actionsContext,
+  OPERATIONAL,
+  reported,
+  USAGE,
+} from "./testing/command-fixture.ts";
 
 /** GitHub serving pull request #7, which adds each path as a symlink, so
  * each is a finding. Answered from here rather than from a git repository,
