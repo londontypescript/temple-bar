@@ -76,11 +76,14 @@ void test("verify-parts: two reports for one part are duplicated", async () => {
   ]);
 });
 
-void test("verify-parts: a report for a part this gate doesn't have is unexpected", async () => {
-  const leg = await everyPartReported();
+void test("verify-parts: a report for a part this gate doesn't have is unexpected, and its attempt gives no re-run hint", async () => {
+  const leg = await everyPartReported({
+    env: { ...ACTIONS_ENV, GITHUB_RUN_ATTEMPT: "2" },
+  });
   writeJson(leg.files, "c.json", {
     ...readJson(leg.files, "packages-b.json"),
     part: "packages/c",
+    attempt: "1",
   });
 
   const { code, stderr } = await leg.verify();
@@ -89,6 +92,7 @@ void test("verify-parts: a report for a part this gate doesn't have is unexpecte
   assert.deepEqual(problems(stderr), [
     "unexpected: c.json reports part packages/c, which isn't one of this gate's parts (repo, root, packages/a, packages/b)",
   ]);
+  assert.doesNotMatch(stderr.lines.join(""), /Re-run/);
 });
 
 void test("verify-parts: anything but a well-formed report file is malformed, named with its reason", async () => {

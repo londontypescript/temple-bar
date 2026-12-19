@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { readOwnVersion } from "../package-info.ts";
-import { HEAD } from "./testing/parts-fixture.ts";
+import { ACTIONS_ENV, HEAD } from "./testing/parts-fixture.ts";
 import { edit, everyPartReported } from "./testing/verify-fixture.ts";
 
 function problems(stderr: { lines: string[] }): string[] {
@@ -71,10 +71,13 @@ void test("verify-parts: each identity field that differs from this run's is mis
 });
 
 void test("verify-parts: reports from another attempt are refused, ending with one line saying to re-run all jobs", async () => {
-  const leg = await everyPartReported();
+  // What "Re-run failed jobs" leaves: the passing parts' reports are older.
+  const leg = await everyPartReported({
+    env: { ...ACTIONS_ENV, GITHUB_RUN_ATTEMPT: "2" },
+  });
   for (const file of ["repo.json", "packages-a.json"]) {
     edit(leg.files, file, (report) => {
-      report.attempt = "2";
+      report.attempt = "1";
     });
   }
   // A later problem of another kind mustn't push the hint off the end.
@@ -86,8 +89,8 @@ void test("verify-parts: reports from another attempt are refused, ending with o
 
   assert.equal(code, 1);
   assert.deepEqual(problems(stderr), [
-    'mismatched: packages-a.json (part packages/a): attempt is "2", but this run\'s is "1"',
-    'mismatched: repo.json (part repo): attempt is "2", but this run\'s is "1"',
+    'mismatched: packages-a.json (part packages/a): attempt is "1", but this run\'s is "2"',
+    'mismatched: repo.json (part repo): attempt is "1", but this run\'s is "2"',
     "outcome not accepted: root.json (part root): exit code 1",
   ]);
   const lines = outputLines(stderr);
