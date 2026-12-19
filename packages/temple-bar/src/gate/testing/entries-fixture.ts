@@ -47,9 +47,9 @@ export interface EntriesOptions {
    * look for under that name: "declared" also names it in the project's
    * knip config. */
   readonly rootVitestConfig?: "undeclared" | "declared";
-  /** A second Electron entry, `apps/desktop/src/host.ts`, built by an
-   * esbuild script knip doesn't take entries from: "declared" also names
-   * it in the project's knip config. */
+  /** A second Electron entry, `apps/desktop/src/host.ts`, built by the
+   * project's own build script, whose arguments knip can't know are
+   * entries: "declared" also names it in the project's knip config. */
   readonly hostEntry?: "undeclared" | "declared";
   /** `packages/shared/src/greeting.ts`, a file no default entry pattern
    * matches, which only a sibling reaches, by a deep import from
@@ -154,16 +154,12 @@ export function entriesWorkspace(
         typecheck: TYPECHECK,
         ...(host
           ? {
-              "build:host":
-                "esbuild src/host.ts --bundle --platform=node --outfile=dist/host.js",
+              "build:host": "node build-host.mjs src/host.ts",
             }
           : {}),
       },
       dependencies: { "@entries/shared": "workspace:*" },
-      devDependencies: {
-        electron: "38.0.0",
-        ...(host ? { esbuild: "0.25.0" } : {}),
-      },
+      devDependencies: { electron: "38.0.0" },
     }),
     "apps/desktop/src/electron.ts":
       'import { greet } from "@entries/shared";\n\nconsole.log(greet("desktop"));\n',
@@ -198,6 +194,8 @@ export function entriesWorkspace(
   }
   if (host) {
     files["apps/desktop/src/host.ts"] = 'console.log("host");\n';
+    files["apps/desktop/build-host.mjs"] =
+      'import { mkdirSync, readFileSync, writeFileSync } from "node:fs";\nimport { stripTypeScriptTypes } from "node:module";\n\nconst source = readFileSync(process.argv[2], "utf8");\nmkdirSync("dist", { recursive: true });\nwriteFileSync("dist/host.js", stripTypeScriptTypes(source));\n';
   }
   const config = knipConfig(options);
   if (config !== undefined) {

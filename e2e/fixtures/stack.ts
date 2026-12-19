@@ -21,27 +21,28 @@ export const STACK_PACKAGES: readonly string[] = [
   "packages/shared",
 ];
 
-/** What the project's own knip config declares: the entries knip's
- * plugins don't find by themselves. */
+/** What the project's own knip config declares: the entries knip can't
+ * find by itself, since each is only an argument to one of the project's
+ * own scripts. The root's `vitest.root.config.ts` and the desktop app's
+ * preload script are never declared: knip finds them in the commands that
+ * run Vitest and esbuild. */
 export interface KnipDeclarations {
-  /** The root's `vitest.root.config.ts`, a name knip's Vitest plugin
-   * doesn't look for. */
-  readonly rootVitestConfig: boolean;
-  /** The desktop app's preload script, built by an esbuild script knip
-   * takes no entries from. */
-  readonly preloadEntry: boolean;
+  /** The root's `scripts/summary.ts`, run by `scripts/run-task.mjs`. */
+  readonly rootTask: boolean;
+  /** The desktop app's `src/splash.ts`, built by `build-entry.mjs`. */
+  readonly splashEntry: boolean;
 }
 
 /** knip.json declaring what `declare` asks for. */
 export function stackKnipConfig(declare: KnipDeclarations): string {
-  const config: Record<string, unknown> = {};
-  if (declare.rootVitestConfig) {
-    config.vitest = { config: ["vitest.config.ts", "vitest.root.config.ts"] };
-  }
-  if (declare.preloadEntry) {
-    config.workspaces = { "apps/desktop": { entry: ["src/preload.ts"] } };
-  }
-  return jsonConfig(config);
+  return jsonConfig({
+    workspaces: {
+      ...(declare.rootTask ? { ".": { entry: ["scripts/summary.ts"] } } : {}),
+      ...(declare.splashEntry
+        ? { "apps/desktop": { entry: ["src/splash.ts"] } }
+        : {}),
+    },
+  });
 }
 
 function root(): Record<string, string> {
@@ -57,6 +58,7 @@ function root(): Record<string, string> {
         lint: "eslint . --max-warnings 0",
         "format:check": "prettier --check .",
         test: "vitest run --config vitest.root.config.ts",
+        summary: "node scripts/run-task.mjs scripts/summary.ts",
       },
       devDependencies: {
         "@eslint/js": "10.0.1",
@@ -153,10 +155,16 @@ test("the workspace installs with strict peer dependencies", () => {
   expect(settings).toMatch(/^strictPeerDependencies: true$/m);
 });
 `,
-    "knip.json": stackKnipConfig({
-      rootVitestConfig: true,
-      preloadEntry: true,
-    }),
+    "scripts/run-task.mjs": `import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+await import(pathToFileURL(resolve(process.argv[2])).href);
+`,
+    "scripts/summary.ts": `import { readFileSync } from "node:fs";
+
+console.log(readFileSync("pnpm-workspace.yaml", "utf8"));
+`,
+    "knip.json": stackKnipConfig({ rootTask: true, splashEntry: true }),
   };
 }
 

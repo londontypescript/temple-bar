@@ -10,7 +10,11 @@ import { after, before, test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 
 import { extraApp, PACKAGE_SCRIPTS } from "../fixtures/stack-packages.ts";
-import { STACK_PACKAGES, stackKnipConfig } from "../fixtures/stack.ts";
+import {
+  STACK_PACKAGES,
+  stackKnipConfig,
+  type KnipDeclarations,
+} from "../fixtures/stack.ts";
 import { describe, type RunResult } from "../support/run.ts";
 import { startStack, type StackProject } from "./stack-project.ts";
 
@@ -93,7 +97,20 @@ void test(
       }
     }
     // knip saw the installed graph: the shared package's exports, used only
-    // by its sibling apps, are used.
+    // by its sibling apps, are used. It also found the root's Vitest config
+    // and the desktop app's preload script in the commands that name them:
+    // the project's knip config names neither.
+    const declared = readFileSync(
+      path.join(project().cwd, "knip.json"),
+      "utf8",
+    );
+    for (const found of [
+      "vitest.root.config.ts",
+      "apps/desktop/src/preload.ts",
+    ]) {
+      assert.ok(existsSync(path.join(project().cwd, found)), found);
+      assert.ok(!declared.includes(path.basename(found)), declared);
+    }
     assertReports(result, /^ {2}passed {3}unused code \(knip\)$/m);
     // Every TypeScript file is in a package's tsconfig, and every test file
     // in the root's Vitest run over scripts/ or a package's own run.
@@ -200,44 +217,53 @@ void test(
   },
 );
 
+/** Each entry is found or declared on purpose: the correct workspace's
+ * knip.json names only the two entries below, and leaving one out fails the
+ * gate for that file alone. */
+async function assertUndeclaredFails(
+  undeclared: KnipDeclarations,
+  owner: string,
+  file: string,
+): Promise<void> {
+  const knip = stackKnipConfig(undeclared);
+  const result = await project().withFiles({ "knip.json": knip }, gate);
+  assert.equal(result.code, 1, describe(result));
+  assertReports(
+    result,
+    new RegExp(
+      `^ {2}failed {3}unused code \\(knip\\) \\(unused files or exports in ${RegExp.escape(owner)}\\)$`,
+      "m",
+    ),
+  );
+  assert.ok(
+    result.stderr.includes(
+      `delete each one, or use it\n  ${owner}:\n    ${file}\ngate: checks:\n`,
+    ),
+    describe(result),
+  );
+}
+
+// Written out, not looped: the release check counts the tests a file
+// declares, one per line that starts like the next one, and fails if a
+// different number ran.
 void test(
-  "stack gate: the custom root Vitest config fails unless the project's knip config names it",
+  "stack gate: a root task only the project's own script names fails unless the project's knip config names it",
   TIMEOUT,
-  async () => {
-    const knip = stackKnipConfig({
-      rootVitestConfig: false,
-      preloadEntry: true,
-    });
-    const result = await project().withFiles({ "knip.json": knip }, gate);
-    assert.equal(result.code, 1, describe(result));
-    assertReports(
-      result,
-      /^ {2}failed {3}unused code \(knip\) \(unused files or exports in the root\)$/m,
-    );
-    assert.match(
-      result.stderr,
-      / {2}the root:\n(?: {4}.*\n)* {4}vitest\.root\.config\.ts\n/,
-    );
-  },
+  () =>
+    assertUndeclaredFails(
+      { rootTask: false, splashEntry: true },
+      "the root",
+      "scripts/summary.ts",
+    ),
 );
 
 void test(
-  "stack gate: the Electron preload entry fails unless the project's knip config names it",
+  "stack gate: an Electron window's script only the project's own script names fails unless the project's knip config names it",
   TIMEOUT,
-  async () => {
-    const knip = stackKnipConfig({
-      rootVitestConfig: true,
-      preloadEntry: false,
-    });
-    const result = await project().withFiles({ "knip.json": knip }, gate);
-    assert.equal(result.code, 1, describe(result));
-    assertReports(
-      result,
-      /^ {2}failed {3}unused code \(knip\) \(unused files or exports in apps\/desktop\)$/m,
-    );
-    assert.match(
-      result.stderr,
-      / {2}apps\/desktop:\n {4}apps\/desktop\/src\/preload\.ts\n/,
-    );
-  },
+  () =>
+    assertUndeclaredFails(
+      { rootTask: true, splashEntry: false },
+      "apps/desktop",
+      "apps/desktop/src/splash.ts",
+    ),
 );

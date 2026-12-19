@@ -1,6 +1,7 @@
 // Public reporter evidence for tests; independent of the production validator.
 const groups = [
   "files",
+  "subpaths",
   "dependencies",
   "devDependencies",
   "optionalPeerDependencies",
