@@ -4,10 +4,12 @@
 // and nothing is stopped by a number that may be another process's.
 
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -25,6 +27,9 @@ const WINDOWS = process.platform === "win32";
 /** Twice as long as any process here lives by itself, so a stop that never
  * comes fails a test with its own message, not by this limit. */
 const LIMITED = { timeout: 120_000 };
+/** For a command whose deadline isn't the point: it and its stop still end
+ * before the test's own limit. */
+const DEADLINE = 60_000;
 
 // Says its pid and holds its output open until the stop file appears. It ends
 // itself after a minute, so a stop that regresses can't leave it for good,
@@ -36,19 +41,19 @@ setInterval(() => { if (existsSync(process.argv[2])) process.exit(); }, 50);
 setTimeout(() => process.exit(), 60000);
 `;
 
-// Starts a holder with its own output, in its own process group or a new one,
-// then exits at once or stays. The holder runs outside the test's folder,
-// which Windows couldn't delete under it.
+// Starts a holder with its own output for each group named, the command's own
+// or a new one, then exits at once or stays. Holders run outside the test's
+// folder, which Windows couldn't delete under them.
 const COMMAND = `
 const { spawn } = require("node:child_process");
-const [holder, stop, group, then] = process.argv.slice(2);
-const child = spawn(process.execPath, [holder, stop], {
+const [holder, stop, groups, then] = process.argv.slice(2);
+const started = groups.split("+").map((group) => spawn(process.execPath, [holder, stop], {
   cwd: require("node:path").dirname(process.execPath),
   detached: group === "new-group",
   stdio: ["ignore", "inherit", "inherit"],
   windowsHide: true,
-});
-require("node:fs").writeSync(1, "command " + process.pid + " started " + child.pid + "\\n");
+}).pid);
+require("node:fs").writeSync(1, "command " + process.pid + " started " + started.join(" ") + "\\n");
 if (then === "exits") process.exit(0);
 setTimeout(() => {}, 60000);
 `;
@@ -63,7 +68,7 @@ interface World {
   readonly holders: number[];
   /** Runs COMMAND, whose result is the failure the test expects. */
   readonly fails: (
-    group: "same-group" | "new-group",
+    groups: "same-group" | "new-group" | "same-group+new-group",
     then: "exits" | "stays",
     options: Partial<RunOptions>,
   ) => Promise<{ error: unknown; command: number; holder: number }>;
@@ -97,19 +102,28 @@ function world(t: TestContext): World {
     stopFile,
     holder,
     holders,
-    fails: async (group, then, options) => {
+    fails: async (groups, then, options) => {
       const error = await run(
         process.execPath,
-        [command, holder, stopFile, group, then],
-        { cwd: dir, env: process.env, step: "the step", ...options },
+        [command, holder, stopFile, groups, then],
+        {
+          cwd: dir,
+          env: process.env,
+          step: "the step",
+          deadline: DEADLINE,
+          ...options,
+        },
       ).then(
         (result) => assert.fail(`reported as finished: ${describe(result)}`),
         (caught: unknown) => caught,
       );
-      const pids = /command (\d+) started (\d+)/.exec(String(error));
+      const pids = /command (\d+) started ([\d ]+)/.exec(String(error));
       assert.ok(pids, `the output so far is quoted:\n${String(error)}`);
-      holders.push(Number(pids[2]));
-      return { error, command: Number(pids[1]), holder: Number(pids[2]) };
+      const started = (pids[2] ?? "").split(" ").map(Number);
+      holders.push(...started);
+      // The last started is the one outside the group, when there are two.
+      const last = started.at(-1) ?? NaN;
+      return { error, command: Number(pids[1]), holder: last };
     },
   };
 }
@@ -119,6 +133,23 @@ function signals(t: TestContext): () => unknown[][] {
   const kill = t.mock.method(process, "kill");
   return () => kill.mock.calls.map((call) => call.arguments);
 }
+
+/** Sends this process a SIGINT it lives through, once it has sent a process
+ * group `signal`. */
+async function interruptAfter(
+  sent: () => unknown[][],
+  signal: string | number,
+): Promise<void> {
+  const reached = () =>
+    sent().some(([pid, what]) => Number(pid) < 0 && what === signal);
+  for (let i = 0; i < 1_500 && !reached(); i++) await delay(20);
+  const heard = once(process, "SIGINT");
+  process.kill(process.pid, "SIGINT");
+  await heard;
+}
+
+const groupKills = (sent: unknown[][]) =>
+  sent.filter(([, signal]) => signal === "SIGKILL");
 
 void test(
   "a command past its deadline fails naming its step, command and output so far, and leaves nothing running",
@@ -155,15 +186,15 @@ void test(
       /^the step: exited 0 after [\d.]+ s, but a process it started still held its output 1 s later; /,
     );
     if (WINDOWS) {
-      assert.match(error.message, /; nothing was stopped, since its pid may/);
+      assert.match(
+        error.message,
+        /; it was left alone, since the command's pid/,
+      );
       assert.ok(running(holder), "the child is left alone on Windows");
       return;
     }
     assert.match(error.message, /; sent SIGKILL to its process group\.\n/);
-    assert.deepEqual(
-      sent().filter(([, signal]) => signal === "SIGKILL"),
-      [[-command, "SIGKILL"]],
-    );
+    assert.deepEqual(groupKills(sent()), [[-command, "SIGKILL"]]);
     assert.ok(await ends(holder), "the child is still running");
   },
 );
@@ -183,7 +214,7 @@ void test(
     assert.ok(error instanceof OutputHeld, String(error));
     assert.match(
       error.message,
-      /^the step: exited 0 after .*; nothing was stopped, since its process group's number may/,
+      /^the step: exited 0 after .*; it was left alone, since the command's process group number may/,
     );
     // The holder survives either way: only the calls show what was sent.
     assert.deepEqual(
@@ -195,27 +226,74 @@ void test(
   },
 );
 
-void test(
-  "output that closes within the grace is returned whole",
-  LIMITED,
-  async (t) => {
-    const { dir, script } = world(t);
-    const last = script(
-      "last.cjs",
-      'setTimeout(() => { console.log("last"); }, 500);',
-    );
-    const first = script(
-      "first.cjs",
-      `console.log("first");
-      require("node:child_process").spawn(process.execPath, [process.argv[2]], { stdio: "inherit" }).unref();`,
-    );
-    const result = await run(process.execPath, [first, last], {
-      cwd: dir,
-      env: process.env,
-    });
-    assert.deepEqual(result, { code: 0, stdout: "first\nlast\n", stderr: "" });
-  },
-);
+for (const stopped of ["at the deadline", "in the close grace"] as const)
+  void test(
+    `a process group is signalled once, though this process is interrupted after a stop ${stopped}`,
+    { ...LIMITED, skip: WINDOWS && "Windows has no process groups" },
+    async (t) => {
+      const { fails } = world(t);
+      const sent = signals(t);
+      if (stopped === "at the deadline") {
+        // Interrupted in the 5 s the output may stay open after the stop.
+        const [{ command }] = await Promise.all([
+          fails("new-group", "stays", { deadline: 10_000 }),
+          interruptAfter(sent, "SIGKILL"),
+        ]);
+        assert.deepEqual(groupKills(sent()), [[-command, "SIGKILL"]]);
+        return;
+      }
+      // Here the interrupt is what stops the group, once the exit has shown
+      // it to have members, and a holder outside it keeps the output open.
+      const [{ error, command, holder }] = await Promise.all([
+        fails("same-group+new-group", "exits", { closeGrace: 5_000 }),
+        interruptAfter(sent, 0),
+      ]);
+      assert.deepEqual(groupKills(sent()), [[-command, "SIGKILL"]]);
+      assert.ok(error instanceof OutputHeld, String(error));
+      assert.match(
+        error.message,
+        /^the step: exited 0 .*; it was left alone, /,
+      );
+      assert.ok(running(holder), "a process in another group is left alone");
+    },
+  );
+
+// The second is open past the deadline, which the exit must have cancelled.
+// The margins are wide on both sides: a slow start only moves the close later
+// within its minute of grace.
+for (const [when, ms] of [
+  ["at once", 500],
+  ["after its deadline has passed", 13_000],
+] as const)
+  void test(
+    `output that closes within the grace is returned whole, ${when}`,
+    LIMITED,
+    async (t) => {
+      const { dir, script } = world(t);
+      const last = script(
+        "last.cjs",
+        `setTimeout(() => { console.log("last"); }, Number(process.argv[2]));`,
+      );
+      const first = script(
+        "first.cjs",
+        `console.log("first");
+        require("node:child_process").spawn(process.execPath, process.argv.slice(2), { stdio: "inherit" }).unref();`,
+      );
+      const began = Date.now();
+      const result = await run(process.execPath, [first, last, String(ms)], {
+        cwd: dir,
+        env: process.env,
+        deadline: 10_000,
+        closeGrace: 60_000,
+      });
+      assert.deepEqual(result, {
+        code: 0,
+        stdout: "first\nlast\n",
+        stderr: "",
+      });
+      assert.ok(Date.now() - began >= ms, "the output was open that long");
+    },
+  );
 
 void test(
   "a command that exits while its stop is settling fails once, about its deadline",
@@ -252,6 +330,7 @@ if (listener === "one-shot") process.once(how, heard);
 const result = await run(process.execPath, [holder, stop], {
   cwd: process.cwd(),
   env: process.env,
+  deadline: 30_000,
   onOutput: (text) => {
     process.stdout.write(text);
     if (how === "exit") process.exit(7);
@@ -277,7 +356,7 @@ async function interrupt(
   const result = await run(
     process.execPath,
     [script("main.mjs", INTERRUPTED), holder, stopFile, how, listener],
-    { cwd: dir, env: process.env },
+    { cwd: dir, env: process.env, deadline: DEADLINE },
   );
   const pid = Number(/holder (\d+)/.exec(result.stdout)?.[1]);
   assert.ok(pid, describe(result));

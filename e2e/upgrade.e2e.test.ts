@@ -284,9 +284,11 @@ void test(
       (caught: unknown) => caught,
     );
     assert.ok(error instanceof StepTimedOut, String(error));
+    // taskkill can fail because part of the tree ended by itself meanwhile:
+    // whether the gate is gone, below, is what decides.
     assert.match(
       error.message,
-      /^deliberate hang: gate: did not finish within 30 s; (sent SIGKILL to its process group|taskkill stopped its process tree)\.\ncommand: pnpm exec temple-bar gate\n/,
+      /^deliberate hang: gate: did not finish within 30 s; (sent SIGKILL to its process group|taskkill stopped its process tree|taskkill exited \d+)\.\ncommand: pnpm exec temple-bar gate\n/,
     );
     assert.match(error.message, /^elapsed: \d+(\.\d)? s$/m);
     const pid = Number(/^hung gate pid (\d+)$/m.exec(error.message)?.[1]);

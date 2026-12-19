@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type SpawnOptions,
+} from "node:child_process";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { inspect } from "node:util";
+import { inspect, isDeepStrictEqual } from "node:util";
 import { createRunner, Interrupted, type RunResult } from "./runner.ts";
 import type { Taskkill } from "./stop-tree.ts";
 
@@ -31,20 +36,33 @@ const wait = setInterval(() => {
 }, 10);
 `;
 
+/** What taskkill must be told to stop `child` with everything it started. */
+const stopOf = (child: ChildProcess | undefined) => [
+  "/T",
+  "/F",
+  "/PID",
+  String(child?.pid),
+];
+
 for (const stop of ["deadline", "interrupt"] as const) {
   void test(`Windows ${stop} gives no result before the tree-stop command has finished, though the parent died first`, async () => {
     const controller = new AbortController();
+    let parent: ChildProcess | undefined;
     const stops: {
       readonly args: readonly string[];
       readonly status: number | null;
       readonly runner: string;
     }[] = [];
     const taskkill: Taskkill = (args, options) => {
-      const ended = spawnSync(
-        process.execPath,
-        ["-e", KILL_AND_OUTLIVE, args[3] ?? ""],
-        options,
-      );
+      // Checked before anything is killed: a wrong pid could be this test's
+      // own. Not by throwing, which the runner would take for an outcome.
+      const ended = isDeepStrictEqual(args, stopOf(parent))
+        ? spawnSync(
+            process.execPath,
+            ["-e", KILL_AND_OUTLIVE, String(parent?.pid)],
+            options,
+          )
+        : { status: null };
       // The promise itself: a callback on it couldn't have run yet.
       stops.push({ args, status: ended.status, runner: inspect(pending) });
       return ended;
@@ -53,7 +71,7 @@ for (const stop of ["deadline", "interrupt"] as const) {
       _command: string,
       args: readonly string[],
       options: SpawnOptions,
-    ) => spawn(process.execPath, args, options);
+    ) => (parent = spawn(process.execPath, args, options));
     const pending: Promise<RunResult> = createRunner(
       "win32",
       launch as typeof spawn,
@@ -75,7 +93,11 @@ for (const stop of ["deadline", "interrupt"] as const) {
     );
     assert.equal(stops.length, 1, "the tree-stop command ran once");
     const [stopped] = stops;
-    assert.deepEqual(stopped?.args.slice(0, 2), ["/T", "/F"]);
+    assert.deepEqual(
+      stopped?.args,
+      stopOf(parent),
+      "the tree-stop command names the launched command, by its pid",
+    );
     assert.equal(
       stopped.status,
       0,

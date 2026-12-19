@@ -21,6 +21,7 @@ import {
 import { seconds } from "../../scripts/scaffold-check/stop-tree.ts";
 import { createFakeGh } from "./fake-gh.ts";
 import {
+  FAKE_GITHUB_TOKEN,
   loggingReads,
   readsIn,
   withFakeGithubFetch,
@@ -119,10 +120,9 @@ export function upgradeEnv(workDir: string): NodeJS.ProcessEnv {
     ...withFakeGithubFetch(workDir, createFakeGh(workDir, clean)),
     // In GitHub Actions the gate fails when it can't read GitHub; elsewhere
     // it skips those checks and passes. Always the former here, so a laptop
-    // sees what CI would. The token is made up: a read that did reach GitHub
-    // would be refused, and fail the gate.
+    // sees what CI would.
     GITHUB_ACTIONS: "true",
-    GH_TOKEN: "made-up-for-the-upgrade-tests",
+    GH_TOKEN: FAKE_GITHUB_TOKEN,
     npm_config_cache: path.join(workDir, "npm-cache"),
     npm_config_store_dir: path.join(workDir, "pnpm-store"),
     npm_config_cache_dir: path.join(workDir, "pnpm-cache"),

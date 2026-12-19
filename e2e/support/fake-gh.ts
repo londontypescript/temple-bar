@@ -96,8 +96,10 @@ export function createFakeGh(
     ...env,
     [pathKey]: `${binDir}${path.delimiter}${env[pathKey] ?? ""}`,
     // Setup also asks real git about origin's HEAD, which the fake can't
-    // answer. An SSH connection has no time limit of its own, so it fails at
-    // once here, even on a machine with working GitHub credentials.
+    // answer. An SSH connection has no time limit of its own, so git may only
+    // reach repositories on this machine, and fails at once for any other,
+    // even on one with working GitHub credentials.
+    GIT_ALLOW_PROTOCOL: "file",
     GIT_SSH_COMMAND: "false",
     // NODE_OPTIONS reads a backslash inside quotes as an escape, which would
     // eat every separator in a Windows path; Node takes forward slashes.

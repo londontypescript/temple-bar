@@ -39,6 +39,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
+  hasMembers,
   seconds,
   stopTree,
   type StopOutcome,
@@ -101,11 +102,15 @@ export function logStep(text: string): void {
   process.stderr.write(`[e2e] ${text}\n`);
 }
 
-/** The process groups of POSIX commands still running. Each command leads
- * its own group, so ending the test process doesn't end it: these are killed
- * when the test process exits or is interrupted. Listened for only while
- * there is one, since a program that packs (the scaffold check does) has
- * signal handling of its own. */
+/** The process groups of POSIX commands that are still ours to signal. A
+ * group leaves for good once it has been sent SIGKILL, by any path, or has
+ * no members when its leader exits: after that its number can be another
+ * group's, so whatever signals a group first checks that it is here.
+ *
+ * Each command leads its own group, so ending the test process doesn't end
+ * it: these are killed when the test process exits or is interrupted.
+ * Listened for only while there is one, since a program that packs (the
+ * scaffold check does) has signal handling of its own. */
 const liveGroups = new Set<number>();
 const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
@@ -141,17 +146,6 @@ function killLiveGroups(): void {
 function endOnSignal(signal: NodeJS.Signals): void {
   killLiveGroups();
   if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
-}
-
-/** Whether the group still has members, asked as its leader exits. Any error
- * means no: macOS answers EPERM, not ESRCH, when they have only just ended. */
-function hasMembers(group: number): boolean {
-  try {
-    process.kill(-group, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function run(
@@ -195,14 +189,23 @@ export function run(
      * cancels the deadline and a stop starts no grace. */
     let wait: NodeJS.Timeout | undefined;
 
-    const stopCommand = () =>
-      stopTree({
+    const ours = () => group !== undefined && liveGroups.has(group);
+    const stopCommand = (): StopOutcome => {
+      if (group !== undefined && !ours())
+        return {
+          stopped: true,
+          detail: "its process group had already been sent SIGKILL",
+        };
+      const outcome = stopTree({
         child,
         platform: process.platform,
         cwd: options.cwd,
         env: options.env,
         limit: STOP_LIMIT,
       });
+      if (group !== undefined && outcome.stopped) forgetGroup(group);
+      return outcome;
+    };
 
     // The one way out: every path settles here once, releasing every timer
     // and stream so nothing keeps Node alive afterwards. A process that
@@ -285,15 +288,14 @@ export function run(
       if (stop !== undefined) return;
       clearTimeout(timer);
       const after = elapsed();
-      // Asked now, while the number is still this group's. Without members
-      // it can be given to another group at any time, so it is never used
-      // again.
-      const members = group !== undefined && hasMembers(group);
-      if (group !== undefined && !members) forgetGroup(group);
+      if (group !== undefined && ours() && !hasMembers(group))
+        forgetGroup(group);
       wait = setTimeout(() => {
-        const done = members
+        // Asked now, not at the exit: a signal to this process may have
+        // ended the group since, leaving a holder outside it.
+        const done = ours()
           ? stopCommand().detail
-          : `nothing was stopped, since ${windows ? "its pid" : "its process group's number"} may be another's by now`;
+          : `it was left alone, since the command's ${windows ? "pid" : "process group number"} may be another's by now`;
         fail(
           OutputHeld,
           `exited ${String(code ?? signal)} after ${after}, but a process it started still held its output ${seconds(closeGrace)} later; ${done}`,

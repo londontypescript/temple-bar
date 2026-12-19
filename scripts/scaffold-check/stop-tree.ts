@@ -36,6 +36,19 @@ export interface StopRequest {
 export const seconds = (ms: number): string =>
   `${String(Math.round(ms / 100) / 10)} s`;
 
+/** Whether a POSIX process group still has members, to be asked as its leader
+ * exits: without any, its number can be given to another group at any time and
+ * must never be signalled again. Any error means no: macOS answers EPERM, not
+ * ESRCH, when the members have only just ended. */
+export function hasMembers(group: number): boolean {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const runTaskkill: Taskkill = (args, options) =>
   spawnSync("taskkill", args, options);
 

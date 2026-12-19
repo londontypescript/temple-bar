@@ -4,10 +4,11 @@
 // run, so a preload passed in NODE_OPTIONS replaces `fetch` in every Node
 // process, as the fake `gh` does (fake-gh.ts).
 //
-// Nothing sent to api.github.com gets through: a read with no answer here
-// throws, which fails the gate, so a new one is noticed. Any other address
-// goes to the real `fetch`. Each path asked for is logged, never the headers,
-// which hold the token.
+// Nothing sent to api.github.com gets through: anything but an https GET with
+// the tests' own token, or a read with no answer here, throws, which fails the
+// gate, so a change is noticed. Any other address goes to the real `fetch`.
+// Each path asked for is logged. The headers never are, nor quoted in an
+// error, since they hold whatever token was sent.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -15,6 +16,10 @@ import path from "node:path";
 import { MAIN_RULES } from "./fake-gh.ts";
 
 const REPO = "/repos/acme/widgets";
+
+/** The made-up token the fake expects. A read that did reach GitHub with it
+ * would be refused. */
+export const FAKE_GITHUB_TOKEN = "made-up-for-the-upgrade-tests";
 
 // A public repository whose rules are the ones setup creates, with none of
 // setup's workflows on its default branch yet.
@@ -48,6 +53,9 @@ globalThis.fetch = async (input, init) => {
   if (url.hostname !== "api.github.com") return realFetch(input, init);
   const read = url.pathname + url.search;
   if (process.env.FAKE_GITHUB_LOG) appendFileSync(process.env.FAKE_GITHUB_LOG, read + "\\n");
+  const { method, headers } = new Request(input, init);
+  if (url.origin !== "https://api.github.com" || method !== "GET" || headers.get("authorization") !== ${JSON.stringify(`Bearer ${FAKE_GITHUB_TOKEN}`)})
+    throw new Error("fake GitHub: expected an https GET with the tests' token: " + method + " " + url.origin + read);
   if (process.env.FAKE_GITHUB_FETCH === "outage") return new Response("", { status: 503 });
   const answer = answers.find((known) => known.read === read);
   if (answer === undefined) throw new Error("fake GitHub: unexpected read: " + read);

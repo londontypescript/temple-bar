@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 
 import {
+  hasMembers,
   seconds,
   stopTree,
   type StopOutcome,
@@ -61,8 +62,9 @@ const LIMITS: Limits = { stop: 15_000, afterStop: 5_000, closeGrace: 5_000 };
  * On POSIX the command leads its own process group, and SIGKILL goes to the
  * group; a descendant that starts its own session escapes it. On Windows
  * `taskkill /T` stops the tree, but it can be refused (a standard account
- * signed in over SSH is), and a pid can be reused once its process has gone,
- * so nothing is stopped by pid after the command has exited. */
+ * signed in over SSH is). A number can be reused once what it named has gone,
+ * so after the command has exited nothing is stopped on Windows, and on POSIX
+ * only a group that still had members at the exit. */
 export function createRunner(
   platform: NodeJS.Platform,
   launch: typeof spawn = spawn,
@@ -99,6 +101,8 @@ export function createRunner(
       let timedOut = false;
       let interrupted = false;
       let exited = false;
+      // Once it has exited, whether its number may be another's by now.
+      let outOfReach = false;
       let closed = false;
       let settled = false;
       let exitCode: number | null = null;
@@ -170,9 +174,8 @@ export function createRunner(
 
       const requestStop = () => {
         if (settled || stopOutcome !== undefined) return;
-        // The pid may already belong to another process: the close grace
-        // decides what an exited command's held output means.
-        if (exited && windows) return;
+        // The close grace decides what an exited command's held output means.
+        if (outOfReach) return;
         // Each part is bounded: taskkill by its own limit, and what follows a
         // successful stop by the after-stop limit.
         stopOutcome = stopTree({
@@ -227,10 +230,12 @@ export function createRunner(
         // After a failed stop the runner has already given up on it: a late
         // exit must not start a timer that keeps Node alive.
         if (settled) return;
+        outOfReach =
+          windows || child.pid === undefined || !hasMembers(child.pid);
         cancel(deadline);
         after(limits.closeGrace, () => {
           if (closed || settled || stopOutcome !== undefined) return;
-          if (windows)
+          if (outOfReach)
             settle(
               `its output was still open ${seconds(limits.closeGrace)} after it exited, so a process it started may still be running`,
             );
