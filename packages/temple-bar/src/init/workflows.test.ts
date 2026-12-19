@@ -117,8 +117,15 @@ void test("workflows: one job each, named by the check a ruleset requires, on No
   assert.equal(PR_TITLE_CHECK, "temple-bar pr-title");
 });
 
-void test("workflows: the gate has no time limit; the title check stops after 10 minutes", () => {
-  assert.doesNotMatch(gate, /timeout-minutes/);
+void test("workflows: the whole gate job stops after 30 minutes, and the title check's after 10", () => {
+  // Between the job's runner and its steps, so it is the job's own limit and
+  // covers every step, checkout to the size check. The only one, so no step
+  // has a shorter limit.
+  assert.match(
+    gate,
+    /^ {4}runs-on: ubuntu-latest\n(?: {4}#.*\n)* {4}timeout-minutes: 30\n {4}steps:$/m,
+  );
+  assert.equal(gate.match(/timeout-minutes/g)?.length, 1);
   assert.match(title, /^ {4}timeout-minutes: 10$/m);
 });
 

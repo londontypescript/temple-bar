@@ -94,6 +94,9 @@ jobs:
     # A ruleset requires a check with exactly this name.
     name: ${GATE_CHECK}
     runs-on: ubuntu-latest
+    # Covers every step below, so a hung one fails the check in half an hour
+    # rather than at GitHub's default of 6 hours.
+    timeout-minutes: 30
     steps:
 ${installSteps(`          # The pull request size check measures from the base branch.
           fetch-depth: 0

@@ -71,13 +71,22 @@ check.
     `push` trigger.
   - `permissions: contents: read`; a `concurrency` group that cancels a
     superseded run on the same pull request.
-  - One job, with no `if:` and no `timeout-minutes`, on `ubuntu-latest`
+  - One job, with no `if:`, on `ubuntu-latest`
     with Node 24, the judge's
     version (Node 26 from 0.3.0: see below). Its `name:` is the check name
     a ruleset requires, so it comes
     from a constant that the workflow text, setup and the gate share
     ([#286](https://github.com/londontypescript/temple-bar/issues/286)
     requires it on the default branch).
+  - `timeout-minutes: 30` on that job, covering every step from checkout to
+    the size check (revised 2026-12-19, from 0.4.0: the job had no limit
+    before). Without one, a hung step runs until GitHub's default of 6
+    hours, and a project can't add its own, because the file is an exact
+    copy. The longest of this repository's last 143 passing gate runs took
+    13 minutes, and 30 stays under the 45 minutes `temple-bar merge` waits
+    for checks. A run that reaches the limit fails the required check, so
+    it blocks the merge until a run passes. A project that is regularly too
+    slow means revisiting the limit here: no project can raise it itself.
   - Steps: checkout (pinned by hash, no persisted credentials, full history
     for the size check), pnpm, Node with the pnpm cache,
     `pnpm install --frozen-lockfile`, `pnpm gate` with
