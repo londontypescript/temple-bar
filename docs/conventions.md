@@ -58,3 +58,8 @@ AGENTS.md; this file is about the code.
   request.
 - **Verified means installing what `pnpm pack:local <dir>` packs,** never
   `pnpm pack`.
+- **Throwaway installs live outside every pnpm workspace.** A diagnostic or
+  test repository that installs dependencies goes where no folder above it is
+  a pnpm workspace, and so does the temp folder tests inherit (`TMPDIR`).
+  pnpm looks upwards for a workspace, so installing in a gitignored folder
+  inside this repo can still change its lockfile.

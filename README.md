@@ -12,6 +12,7 @@ Temple Bar is the London TypeScript workflow, enforced on AI coding agents via g
 ## Contents
 
 - [Why? Prose != Enforcement](#why-prose--enforcement)
+- [Temple Bar in use](#temple-bar-in-use)
 - [You need](#you-need)
 - [Getting started](#getting-started)
 - [For AI agents](#for-ai-agents)
@@ -30,7 +31,7 @@ Temple Bar turns as many of those words as it can into mechanisms. Where a rule 
 
 An agent's output will never be deterministic: ask twice and you get two different answers. The workflow around it can be. Temple Bar fixes the parts that must not vary and leaves the agent free inside them:
 
-- **The same path every time.** Plan, approve, branch, commit, gate, pull request, merge. The steps don't depend on which agent is running, how long the session has been, or what it remembers.
+- **The same path every time.** Plan, approve, branch, commit, gate, pull request, merge. The steps don't depend on which agent is running, how long the session has been, or what it remembers. When agents work in parallel, the plan names one file owner per path, assigns each agent a separate Git worktree, and leaves shared files with the orchestrator.
 - **The same verdict every time.** The gate runs the full suite on every merge, whatever changed. The same code always gets the same answer, locally and in CI.
 - **The same limits every time.** Committing straight to `main`, force-pushing it, merging before CI passes, and changing the checks without an admin's merge are all refused by a mechanism, not left to the agent to remember. [What's enforced](docs/enforcement.md) lists every rule and how strongly it's held.
 
@@ -51,14 +52,21 @@ When a rule is found to be prose-only and still being broken, the fix is a scrip
 
 ### Getting better from real incidents
 
-Every rule in Temple Bar exists because something went wrong in a real project, and new ones arrive the same way:
+Many of Temple Bar's rules exist because something went wrong in a real project, and new ones arrive the same way:
 
-1. **Capture.** When something goes wrong during a project, your agent proposes an incident. **You** decide which ones to keep.
-2. **Report upstream.** Kept incidents that are about Temple Bar itself are [filed as issues on this repository](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident), with private project details left out.
+1. **Capture.** When Temple Bar's rules, checks or tooling cause something to go wrong, or could have prevented it, your agent proposes an incident. **You** decide which ones to keep.
+2. **Report upstream.** Kept incidents are [filed as issues on this repository](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident), with private project details left out.
 3. **Fix and release.** The fix lands here, through the same gate as everything else, and each release's notes list the incidents it fixes.
 4. **Upgrade.** Your projects pick up the fix by upgrading the package, instead of each project patching its own copy.
 
-Capture is prompted by the rules, not enforced: nothing checks that an agent proposes an incident when something goes wrong.
+Capture is prompted by the rules, not enforced: nothing checks that an agent proposes an incident when it should.
+
+## Temple Bar in use
+
+- **314** merged pull requests across **4** repositories
+- **40** [incidents](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident) raised, **36** closed
+
+_Last updated: 20 December 2026_
 
 ## You need
 
