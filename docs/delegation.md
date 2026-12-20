@@ -6,6 +6,10 @@ delegating. temple-bar's setup wrote this file.
 - **Delegate to keep the reviewer's context clean,** not only to go faster.
   Justify parallel work, and never split it across overlapping files.
 - **Don't edit a file you delegated** until its subagent reports back.
+- **Every brief says when to run what:** while iterating, the tests and
+  checks the change needs; before the full gate, any preview or decision
+  the user has to give; then whoever pushes runs `pnpm ready` once, on the
+  final clean commit.
 - **Shared files** (root `package.json`, the lockfile, tsconfig, lint
   config) are the orchestrator's. Subagents commit only; every merge and
   push is the orchestrator's.
