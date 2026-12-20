@@ -69,7 +69,8 @@
       "0.2.0",
       "0.2.1",
       "0.2.2",
-      "0.3.0"
+      "0.3.0",
+      "0.4.0"
     ],
     "sha256": "040f0d2fdcab7dff1eef5fc384b89fd22c2030822c033d591c1125f9406c20b3",
     "file": "post-checkout-0.0.8.txt"
@@ -89,7 +90,8 @@
       "0.2.0",
       "0.2.1",
       "0.2.2",
-      "0.3.0"
+      "0.3.0",
+      "0.4.0"
     ],
     "sha256": "7524fd4257c1dcd21cb6ccb8d870481895f52c738be35d1f80b6647339e70404",
     "file": "pre-commit-0.0.9.txt"
@@ -103,7 +105,8 @@
       "0.2.0",
       "0.2.1",
       "0.2.2",
-      "0.3.0"
+      "0.3.0",
+      "0.4.0"
     ],
     "sha256": "01d6b47254c79415a4f41c253a7df406b72b008584deec0edb53e16c16238101",
     "file": "commit-msg-0.0.9.txt"
@@ -117,7 +120,8 @@
       "0.2.0",
       "0.2.1",
       "0.2.2",
-      "0.3.0"
+      "0.3.0",
+      "0.4.0"
     ],
     "sha256": "447cb21500deede936a7f5270ae53fb5ba1e46168ce8effa3397377490244ebe",
     "file": "pre-push-0.0.9.txt"
@@ -131,7 +135,8 @@
       "0.2.0",
       "0.2.1",
       "0.2.2",
-      "0.3.0"
+      "0.3.0",
+      "0.4.0"
     ],
     "sha256": "6566f286cfb0381b63e5da27c919af8b8066985a0e1209e42c2fad447cb14fdf",
     "file": "reference-transaction-0.0.9.txt"
@@ -168,8 +173,20 @@
   },
   {
     "item": ".github/workflows/temple-bar-pr-title.yml",
-    "releases": ["0.3.0"],
+    "releases": ["0.3.0", "0.4.0"],
     "sha256": "3800883c5bd862e3e3b16d30a7ec7ebfbc3e19664e9bcb76e37dd4df0c8c8ea5",
     "file": "temple-bar-pr-title-0.3.0.txt"
+  },
+  {
+    "item": ".github/workflows/temple-bar-judge.yml",
+    "releases": ["0.4.0"],
+    "sha256": "005f29a307c26fd7e6b3d34dd901599117616f52e3813d0e422625a06ceb4d65",
+    "file": "temple-bar-judge-0.4.0.txt"
+  },
+  {
+    "item": ".github/workflows/temple-bar-gate.yml",
+    "releases": ["0.4.0"],
+    "sha256": "6976128c34407d52d3d50903cd6c9a07fb22d7617157c76bcc88e1ca76470451",
+    "file": "temple-bar-gate-0.4.0.txt"
   }
 ]
