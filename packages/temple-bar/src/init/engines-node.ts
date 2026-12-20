@@ -3,7 +3,7 @@
 // read it). Like the rest of setup it only adds: a missing declaration is
 // written, a plain `>=` below the minimum (Astro's scaffold writes
 // `>=22.12.0`) is raised, and anything else is left alone and fails the
-// run: a range this file can't compare may exclude Node 24 (`^22` does), so
+// run: a range this file can't compare may exclude Node 26 (`^22` does), so
 // it's the project's to correct.
 
 import { MIN_NODE_MAJOR } from "../node-version.ts";

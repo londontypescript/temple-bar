@@ -168,7 +168,7 @@ export function setUpFiles(overrides: Record<string, string> = {}) {
         ready: READY_SCRIPT,
         merge: MERGE_SCRIPT,
       },
-      engines: { node: ">=24" },
+      engines: { node: ">=26" },
     }),
     ...overrides,
   });

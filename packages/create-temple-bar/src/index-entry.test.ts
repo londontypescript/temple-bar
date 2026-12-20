@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const FAKE_VERSION =
   "data:text/javascript," +
   encodeURIComponent(
-    "Object.defineProperty(process.versions, 'node', { value: '22.1.0' });",
+    "Object.defineProperty(process.versions, 'node', { value: '24.21.0' });",
   );
 
 void test("index.ts: below the minimum Node it exits 1, says what it found and what to do, and runs nothing", () => {
@@ -28,7 +28,7 @@ void test("index.ts: below the minimum Node it exits 1, says what it found and w
   assert.equal(result.stdout, "");
   assert.match(
     result.stderr,
-    /needs Node 24 or newer, but this is Node 22\.1\.0/,
+    /needs Node 26 or newer, but this is Node 24\.21\.0/,
   );
   assert.ok(result.stderr.includes(process.execPath));
   assert.match(result.stderr, /Nothing was changed/);

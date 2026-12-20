@@ -52,7 +52,7 @@ function root(): Record<string, string> {
       name: "stack",
       private: true,
       type: "module",
-      engines: { node: ">=24" },
+      engines: { node: ">=26" },
       scripts: {
         typecheck: "tsc --noEmit -p tsconfig.json",
         lint: "eslint . --max-warnings 0",

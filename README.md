@@ -64,7 +64,7 @@ Capture is prompted by the rules, not enforced: nothing checks that an agent pro
 
 - a public **GitHub** repository owned by an organisation (other hosts, personal accounts and private repositories aren't supported)
 - the **GitHub CLI** (`gh`), installed and signed in (`gh auth login`). Your agent can't install this for you.
-- **Node.js** 24 or newer, and **git**
+- **Node.js** 26 or newer, and **git**
 - **pnpm**, the only supported package manager (npm, yarn and bun aren't supported). Don't have it? See [pnpm's install guide](https://pnpm.io/installation): it's one command. Any of its installs works: npm (`npm install --global pnpm`), corepack, `pnpm/action-setup` in GitHub Actions, or pnpm's standalone installer. A pnpm reached only through a `.cmd` or `.bat` shim doesn't ([why](docs/what-setup-does.md#pnpm-through-a-shim)).
 - type checks and tests that run through `tsc`, Vitest or Node's test runner ([why, and what isn't supported yet](docs/what-setup-does.md#type-checkers-and-test-runners))
 
