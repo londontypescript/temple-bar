@@ -1,9 +1,13 @@
 # Incidents
 
-An incident records something that went wrong while working under
-temple-bar's rules: rework, confusion, a rule that made things harder, or a
-rule broken. The user saying twice that something is still broken is one
-too. Agents see these in the moment; temple-bar's maintainers see which of
+An incident records something that went wrong and that temple-bar's rules,
+checks or tooling caused or could have prevented: rework, confusion, a rule
+that made things harder, or a rule broken. The user saying twice that
+something is still broken is a prompt to reassess, not an incident by
+itself. An outage or capacity shortage at GitHub, npm or another provider is
+not an incident unless temple-bar's rules, checks or tooling made it worse.
+
+Agents see incidents in the moment; temple-bar's maintainers see which of
 them matter across projects. temple-bar's setup wrote this file.
 
 1. **Search first.** Before asking the user anything, search

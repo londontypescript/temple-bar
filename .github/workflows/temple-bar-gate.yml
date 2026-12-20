@@ -24,6 +24,9 @@ jobs:
     # A ruleset requires a check with exactly this name.
     name: temple-bar gate
     runs-on: ubuntu-latest
+    # Covers every step below, so a hung one fails the check in half an hour
+    # rather than at GitHub's default of 6 hours.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
