@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,9 +7,14 @@ import test from "node:test";
 
 import { createGitSeam } from "../seams/git.ts";
 import { createFakeContext, createFakeGit } from "../testing/fakes.ts";
-import { commitFiles } from "../testing/git-commits.ts";
+import { commitFiles, type RepoFile } from "../testing/git-commits.ts";
 import { initTestRepo } from "../testing/git-repo.ts";
-import { isTestPath, measureDiff, parseNumstat } from "./diff.ts";
+import {
+  isTestPath,
+  measureDiff,
+  parseNumstat,
+  parsePureRenames,
+} from "./diff.ts";
 
 const NUMSTAT = [
   "10\t2\tsrc/a.ts\0",
@@ -45,17 +51,37 @@ void test("parseNumstat keeps every tab in a name, and the record after it", () 
   ]);
 });
 
+const HASH_A = "a".repeat(40);
+const HASH_B = "b".repeat(40);
+
+void test("parsePureRenames gives the renames whose content hashes match, by whole names", () => {
+  const output = [
+    // A score below 100 with equal hashes, or the reverse, changes nothing.
+    `:100644 100644 ${HASH_A} ${HASH_A} R090\0old\tname.png\0new\tname\n.png\0`,
+    `:100644 100644 ${HASH_A} ${HASH_B} R100\0before.png\0edited.png\0`,
+    `:100644 100755 ${HASH_A} ${HASH_A} M\0mode.sh\0`,
+    `:100644 100755 ${HASH_A} ${HASH_A} R100\0:old\0:moved.png\0`,
+  ].join("");
+  assert.deepEqual(
+    [...parsePureRenames(output)],
+    ["new\tname\n.png", ":moved.png"],
+  );
+});
+
 /** Sizes the change from `before` to `after`, as real git reports it. The
- * commits are never checked out: Windows can't hold a tab in a file name. */
+ * commits are never checked out: Windows can't hold a tab in a file name.
+ * `look` can check first what git makes of the two commits. */
 async function sizeBetween(
-  before: Readonly<Record<string, string>>,
-  after: Readonly<Record<string, string>>,
+  before: Readonly<Record<string, RepoFile>>,
+  after: Readonly<Record<string, RepoFile>>,
+  look?: (dir: string, base: string, head: string) => void,
 ) {
   const dir = mkdtempSync(path.join(tmpdir(), "temple-bar-diff-"));
   try {
     initTestRepo(dir);
     const base = commitFiles(dir, before);
     const head = commitFiles(dir, after, base);
+    look?.(dir, base, head);
     const ctx = createFakeContext({ git: createGitSeam(), cwd: dir });
     return await measureDiff(ctx, base, head);
   } finally {
@@ -100,10 +126,65 @@ void test("measureDiff counts an edited rename once, by a new name that holds a 
   );
 });
 
+/** 16,384 bytes with a NUL in each 16, so git reads the file as binary. */
+const BINARY = Buffer.from(
+  Array.from({ length: 1024 }, (_, i) => `${String(i).padStart(15)}\0`).join(
+    "",
+  ),
+);
+/** One byte changed. */
+const EDITED = Buffer.from(BINARY);
+EDITED[8000] = 1;
+/** The halves swapped. Git's similarity score compares 64-byte pieces
+ * whatever their order, so it doesn't notice. */
+const SWAPPED = Buffer.concat([
+  BINARY.subarray(8192),
+  BINARY.subarray(0, 8192),
+]);
+
+for (const [what, bytes, status, filesTouched] of [
+  ["that only moved as none", BINARY, /^R100$/, 0],
+  ["renamed and edited as one file", EDITED, /^R0\d\d$/, 1],
+  ["edited but scored 100% as one file", SWAPPED, /^R100$/, 1],
+] as const) {
+  void test(`measureDiff counts a binary file ${what}`, async () => {
+    const [from, to] = ["old\tname\n.png", "new\tname\n.png"];
+    const size = await sizeBetween(
+      { [from]: { bytes: BINARY } },
+      { [to]: { bytes } },
+      (dir, base, head) => {
+        const [found = "", ...names] = execFileSync(
+          "git",
+          ["diff", "--name-status", "-z", "--find-renames", base, head],
+          { cwd: dir, encoding: "utf8" },
+        ).split("\0");
+        assert.match(found, status, "git reports the file as a rename");
+        assert.deepEqual(names, [from, to, ""]);
+      },
+    );
+    assert.deepEqual(size, { sourceLines: 0, testLines: 0, filesTouched });
+  });
+}
+
+void test("measureDiff counts a new mode alone as a file touched, but not with a rename", async () => {
+  const text = "echo hello\n";
+  assert.deepEqual(
+    await sizeBetween(
+      { "mode.sh": text, "old.sh": `${text}more\n` },
+      {
+        "mode.sh": { text, executable: true },
+        "new.sh": { text: `${text}more\n`, executable: true },
+      },
+    ),
+    { sourceLines: 0, testLines: 0, filesTouched: 1 },
+  );
+});
+
 void test("measureDiff skips lockfiles, pure renames and linguist-generated files", async () => {
+  const raw = `:100644 100644 ${HASH_A} ${HASH_A} R100\0old.ts\0moved.ts\0`;
   const git = createFakeGit((args) =>
     args[0] === "diff"
-      ? { code: 0, stdout: NUMSTAT, stderr: "" }
+      ? { code: 0, stdout: args.includes("--raw") ? raw : NUMSTAT, stderr: "" }
       : {
           code: 0,
           stdout:
@@ -119,6 +200,16 @@ void test("measureDiff skips lockfiles, pure renames and linguist-generated file
   // src/a.ts (12) + after.ts (4) + image.png (0, still a file touched)
   assert.deepEqual(size, { sourceLines: 16, testLines: 0, filesTouched: 3 });
   assert.equal(git.calls[0]?.args.includes("origin/main...HEAD"), true);
+  // The hashes are asked for whole, over the same range.
+  assert.deepEqual(git.calls[1]?.args, [
+    "diff",
+    "--raw",
+    "-z",
+    "--no-abbrev",
+    "--find-renames",
+    "origin/main...HEAD",
+    "--",
+  ]);
 });
 
 void test("measureDiff fails loudly when git does, rather than measuring nothing", async () => {

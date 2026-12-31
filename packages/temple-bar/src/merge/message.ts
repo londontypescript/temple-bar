@@ -10,37 +10,62 @@ import type { Context } from "../context.ts";
 import { visibleLines } from "../pr/prose.ts";
 import { refuse } from "./refusal.ts";
 
-/** The description's top-level "- " bullets, each on one line. A bullet
- * that wraps onto indented lines below it keeps those lines. Comments and
- * code blocks hold template text and examples, never the description's own
- * bullets, so they are left out; a code span is part of its bullet. */
+/** The description's top-level "- " bullets, each on one line, as GitHub
+ * reads the list: a bullet keeps every indented line that is its own text,
+ * and a nested list or a quote is left out whole, with the lines it wraps
+ * onto.
+ * Comments and code blocks hold template text and examples, never the
+ * description's own bullets, so they are left out; a code span is part of
+ * its bullet. */
 export function topLevelBullets(body: string): string[] {
   const bullets: string[] = [];
   let current: string | undefined;
-  for (const line of visibleLines(body)) {
-    if (line.startsWith("- ")) {
-      if (current !== undefined) {
-        bullets.push(current);
-      }
-      current = line.slice(2).trim();
-    } else if (current !== undefined && /^\s+\S/.test(line)) {
-      // An indented line continues the bullet, unless it starts a nested
-      // list: the commit message keeps only the top level.
-      const trimmed = line.trim();
-      if (/^[-*+] |^\d+[.)] /.test(trimmed)) {
-        continue;
-      }
-      // A bullet that opens with a code block has no text of its own yet.
-      current = current === "" ? trimmed : `${current} ${trimmed}`;
-    } else if (current !== undefined) {
+  /** How many list items deep the current bullet's own text goes. More than
+   * one only for a bullet that opens with another, such as "- - text". */
+  let ownItems = 0;
+  /** The same for quotes: none, unless the bullet opens with one. */
+  let ownQuotes = 0;
+  const end = () => {
+    if (current !== undefined && current !== "") {
       bullets.push(current);
-      current = undefined;
+    }
+    current = undefined;
+  };
+  for (const { text, items, started, quotes } of visibleLines(body)) {
+    const trimmed = text.trim();
+    // Once a quote has ended, a later one is not the one the bullet opened
+    // with.
+    ownQuotes = Math.min(ownQuotes, quotes);
+    if (items === started) {
+      // Nothing from the lines above goes on here: a new top-level item
+      // starts, or the line is outside any list.
+      end();
+      if (started > 0 && text.startsWith("- ")) {
+        current = text.slice(2).trim();
+        ownItems = items;
+        ownQuotes = quotes;
+      }
+    } else if (started > 0) {
+      ownItems = Math.min(ownItems, items - started);
+    } else if (
+      current !== undefined &&
+      items <= ownItems &&
+      quotes <= ownQuotes &&
+      trimmed !== ""
+    ) {
+      if (/^\s/.test(text)) {
+        // A bullet that opens with a code block has no text of its own yet.
+        current = current === "" ? trimmed : `${current} ${trimmed}`;
+      } else {
+        // GitHub would join a line at the margin to the bullet too, but
+        // trailers and a `One concern:` line are often written right under
+        // the last bullet, and they are no part of the change it describes.
+        end();
+      }
     }
   }
-  if (current !== undefined) {
-    bullets.push(current);
-  }
-  return bullets.filter((bullet) => bullet !== "");
+  end();
+  return bullets;
 }
 
 /** The people the branch's commits credit in their trailers: who wrote

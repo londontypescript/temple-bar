@@ -8,9 +8,9 @@
 //     package.json's scripts included), so the maintainer asked in chat
 //     sees what they are saying yes to.
 //   - machinery: changes to what checks this repository (CI workflows, the
-//     lint, format and TypeScript config, the root scripts the gate runs,
-//     the hook install, the pinned temple-bar). A pull request that changes
-//     these changes how every later pull request is judged.
+//     lint, format, test and TypeScript config, the root scripts the gate
+//     runs, the hook install, the pinned temple-bar). A pull request that
+//     changes these changes how every later pull request is judged.
 //   - dependencies: packages added, removed, or moved to a new major
 //     version, from each package.json the pull request touches. Agents are
 //     best reviewed by the libraries they pull in.
@@ -44,6 +44,17 @@ const MACHINERY_FILES: readonly (readonly [RegExp, string])[] = [
     /(^|\/)(prettier\.config\.[cm]?[jt]s|\.prettierrc(\.[a-z]+)?|\.prettierignore)$/,
     "format config",
   ],
+  [/(^|\/)(\.oxlintrc\.jsonc?|oxlint\.config\.m?ts)$/, "lint config"],
+  [/(^|\/)(\.oxfmtrc\.jsonc?|oxfmt\.config\.m?ts)$/, "format config"],
+  [/(^|\/)\.?biome\.jsonc?$/, "lint and format config"],
+  // Prettier and oxfmt read their defaults from it.
+  [/(^|\/)\.editorconfig$/, "format config"],
+  // A test runner's config decides which tests run at all. Vitest reads
+  // Vite's config when it has none of its own, so a change there counts
+  // whether or not it touches the tests.
+  [/(^|\/)vitest\.config\.[cm]?[jt]s$/, "test config"],
+  [/(^|\/)vite\.config\.[cm]?[jt]s$/, "Vite/Vitest config"],
+  [/(^|\/)jest\.config\.([cm]?[jt]s|json)$/, "test config"],
   [/(^|\/)tsconfig[^/]*\.json$/, "TypeScript config"],
   [
     /^temple-bar\.config\.json$/,

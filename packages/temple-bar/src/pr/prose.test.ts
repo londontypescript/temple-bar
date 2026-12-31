@@ -3,11 +3,16 @@ import test from "node:test";
 
 import { CODE_SPAN, proseLines, visibleLines } from "./prose.ts";
 
+/** The text alone of what `visibleLines` gives. */
+function visibleText(text: string): string[] {
+  return visibleLines(text).map((line) => line.text);
+}
+
 /** The lines of `text` both readers see, leaving out those with nothing but
  * markers. Fails when the two disagree, which no text without comments or
  * code spans may cause. */
 function shown(...text: string[]): string[] {
-  const [prose = [], visible = []] = [proseLines, visibleLines].map((read) =>
+  const [prose = [], visible = []] = [proseLines, visibleText].map((read) =>
     read(text.join("\n")).filter((line) => !/^(?:[\s>-]|\d+\. )*$/.test(line)),
   );
   assert.deepEqual(visible, prose);
@@ -229,7 +234,7 @@ void test("a comment on its own line ends the paragraph above it", () => {
 });
 
 void test("visibleLines keeps code spans as written and drops comments", () => {
-  assert.deepEqual(visibleLines("a `<!-- b -->` c<!-- d --> `` `e` ``\r\nf"), [
+  assert.deepEqual(visibleText("a `<!-- b -->` c<!-- d --> `` `e` ``\r\nf"), [
     "a `<!-- b -->` c `` `e` ``",
     "f",
   ]);
@@ -237,7 +242,7 @@ void test("visibleLines keeps code spans as written and drops comments", () => {
 
 void test("visibleLines joins the text either side of a comment's line breaks", () => {
   assert.deepEqual(
-    visibleLines("a <!-- x\nhidden\n--> b <!--\n--> c\nd\n<!-- unclosed\ne"),
+    visibleText("a <!-- x\nhidden\n--> b <!--\n--> c\nd\n<!-- unclosed\ne"),
     ["a  b  c", "d", ""],
   );
 });
@@ -276,7 +281,7 @@ void test("an escaped backtick or comment marker is literal text", () => {
     ["`a\\` b <!-- ` -->c", `${CODE_SPAN} b  c`, "`a\\` b c"],
   ] as const) {
     assert.deepEqual(proseLines(line), [masked], line);
-    assert.deepEqual(visibleLines(line), [visible], line);
+    assert.deepEqual(visibleText(line), [visible], line);
   }
 });
 
@@ -328,4 +333,35 @@ void test("a rule of spaced bullets is not a list, and a list item can hold one"
     "- * * *",
     "text",
   ]);
+});
+
+void test("visibleLines says how many list items and quotes a line is in, and how many items start on it", () => {
+  const place = (...text: string[]) =>
+    visibleLines(text.join("\n")).map(({ items, started, quotes }) => [
+      items,
+      started,
+      quotes,
+    ]);
+  assert.deepEqual(
+    place("- one", "wraps", "  1. > two", "wraps", "", "  one", "", "none"),
+    [
+      [1, 1, 0],
+      [1, 0, 0],
+      [2, 1, 1],
+      [2, 0, 1],
+      [2, 0, 0],
+      [1, 0, 0],
+      [1, 0, 0],
+      [0, 0, 0],
+    ],
+  );
+  // A comment's or code block's lines take the place of the one it opens on.
+  assert.deepEqual(
+    place("- - ```", "    code", "    ```", "  one <!--", "--> more", "> none"),
+    [
+      [2, 2, 0],
+      [1, 0, 0],
+      [0, 0, 1],
+    ],
+  );
 });

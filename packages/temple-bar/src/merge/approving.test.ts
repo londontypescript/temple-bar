@@ -75,6 +75,75 @@ void test("names each file that configures the checks", () => {
   );
 });
 
+const SCRIPT_EXTENSIONS = ["js", "mjs", "cjs", "ts", "mts", "cts"];
+const TOOL_CONFIGS: Readonly<Record<string, string>> = {
+  ".oxlintrc.json": "lint config",
+  ".oxlintrc.jsonc": "lint config",
+  "oxlint.config.ts": "lint config",
+  "oxlint.config.mts": "lint config",
+  ".oxfmtrc.json": "format config",
+  ".oxfmtrc.jsonc": "format config",
+  "oxfmt.config.ts": "format config",
+  "oxfmt.config.mts": "format config",
+  "biome.json": "lint and format config",
+  "biome.jsonc": "lint and format config",
+  ".biome.json": "lint and format config",
+  ".biome.jsonc": "lint and format config",
+  ".editorconfig": "format config",
+  ...Object.fromEntries(
+    SCRIPT_EXTENSIONS.flatMap((extension) => [
+      [`vitest.config.${extension}`, "test config"],
+      [`vite.config.${extension}`, "Vite/Vitest config"],
+      [`jest.config.${extension}`, "test config"],
+    ]),
+  ),
+  "jest.config.json": "test config",
+};
+
+for (const [name, label] of Object.entries(TOOL_CONFIGS)) {
+  void test(`names ${name} at the root and nested, and asks for no yes`, () => {
+    const files = [name, `packages/a/${name}`];
+    const lines = approvingSection(7, changes(files), 0);
+    assert.deepEqual(lines.slice(1, 5), [
+      "  maintainer's yes: not needed",
+      "  machinery: 2 changes to how this repository is checked",
+      ...files.map((file) => `    ${file} (${label})`),
+    ]);
+  });
+}
+
+void test("a name close to a tool's config is not named", () => {
+  const nearMisses = [
+    ".oxlintrc",
+    ".oxlintrc.example",
+    ".oxlintrc.json.bak",
+    "oxlintrc.json",
+    "oxlint.config.js",
+    ".oxfmtrc.example",
+    "oxfmt.config.json",
+    "biome.json.bak",
+    "my-biome.json",
+    ".biome.json.bak",
+    "x.biome.json",
+    ".editorconfig.example",
+    "editorconfig",
+    "vitest.config.json",
+    "vitest.config.ts.snap",
+    "my-vite.config.ts",
+    "vite.config.tsx",
+    "vite-config.ts",
+    "jest.config.json5",
+    "jest.config.base.js",
+    "biome.json/readme.md",
+  ];
+  assert.deepEqual(
+    machineryChanges(
+      changes(nearMisses.flatMap((file) => [file, `packages/a/${file}`])),
+    ),
+    [],
+  );
+});
+
 void test("names the root scripts, config fields and pin that decide the checks", () => {
   const before = {
     scripts: {

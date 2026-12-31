@@ -176,9 +176,8 @@ a pull request. temple-bar's setup wrote this file.
   so a squash merged on GitHub keeps them.
 - **Each issue or pull request reference** goes on its own nested line
   under the change bullet it belongs to, for example \`  - Closes #N\`, on
-  one physical line: a wrapped nested line is joined onto its parent
-  bullet. A description with no bullets puts its closing reference on a
-  line of its own.
+  one physical line. A description with no bullets puts its closing
+  reference on a line of its own.
 - **The milestone** is the one the closed issue is in
   (\`gh pr create --milestone <name>\`), so the pull request's page shows
   which release it belongs to. It mirrors the issue, never adds scope.

@@ -16,7 +16,8 @@
 //     project opts a file out in .gitattributes, not in a list here;
 //   - pure renames: a moved file with no edits changes no content.
 // A rename that is also edited counts its edited lines, once, as source or
-// test by its new name.
+// test by its new name. An edited binary file has no lines to count but is
+// still a file touched, renamed or not.
 
 import path from "node:path";
 import type { Context } from "../context.ts";
@@ -83,6 +84,27 @@ export function parseNumstat(output: string): NumstatEntry[] {
   return entries;
 }
 
+/** The new names of the files that only moved, read from
+ * `git diff --raw -z --no-abbrev`: a rename whose two content hashes are the
+ * same. A rename is ":mode mode hash hash R<score>\0old\0new\0"; any other
+ * change has one name. */
+export function parsePureRenames(output: string): Set<string> {
+  const moved = new Set<string>();
+  const fields = output.split("\0");
+  let index = 0;
+  while (index < fields.length) {
+    const [, , before, after, status] = (fields[index++] ?? "").split(" ");
+    index++; // the only name, or a rename's old one
+    if (status?.startsWith("R") === true) {
+      const renamedTo = fields[index++];
+      if (renamedTo !== undefined && before === after) {
+        moved.add(renamedTo);
+      }
+    }
+  }
+  return moved;
+}
+
 async function findGeneratedPaths(
   ctx: Context,
   paths: readonly string[],
@@ -111,14 +133,15 @@ async function findGeneratedPaths(
   return generated;
 }
 
-/** Sizes the change from the merge base of `base` and `head` to `head`. */
-export async function measureDiff(
+/** `git diff` in `format`, from the merge base of `base` and `head`. */
+async function runDiff(
   ctx: Context,
+  format: readonly string[],
   base: string,
   head: string,
-): Promise<DiffSize> {
+): Promise<string> {
   const result = await ctx.git.run(
-    ["diff", "--numstat", "-z", "--find-renames", `${base}...${head}`, "--"],
+    ["diff", ...format, "--find-renames", `${base}...${head}`, "--"],
     ctx.cwd,
   );
   if (result.code !== 0) {
@@ -126,9 +149,30 @@ export async function measureDiff(
       `git diff ${base}...${head} failed: ${result.stderr.trim() || "no output"}`,
     );
   }
-  const counted = parseNumstat(result.stdout).filter(
+  return result.stdout;
+}
+
+/** Sizes the change from the merge base of `base` and `head` to `head`. */
+export async function measureDiff(
+  ctx: Context,
+  base: string,
+  head: string,
+): Promise<DiffSize> {
+  const entries = parseNumstat(
+    await runDiff(ctx, ["--numstat", "-z"], base, head),
+  );
+  // A rename with no lines to count either only moved, or is an edited
+  // binary file, which git gives no line counts for. The content hashes
+  // tell the two apart. Git's similarity score can't: it ignores order, so
+  // a file whose parts only swapped places still scores 100%.
+  const pureRenames = entries.some((entry) => entry.renamed && !entry.lines)
+    ? parsePureRenames(
+        await runDiff(ctx, ["--raw", "-z", "--no-abbrev"], base, head),
+      )
+    : new Set<string>();
+  const counted = entries.filter(
     (entry) =>
-      !(entry.renamed && entry.lines === 0) &&
+      !(entry.renamed && pureRenames.has(entry.path)) &&
       !LOCKFILE_NAMES.has(path.basename(entry.path)),
   );
   const generated = await findGeneratedPaths(
