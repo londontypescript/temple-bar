@@ -345,7 +345,7 @@ const APPROVED_COMPANION_SHA256: Readonly<Record<string, string>> = {
   "docs/planning.md":
     "f224b6b150110077133affc6ff5cb8af23fcccb6bf6db9130742faf246068170",
   "docs/pull-requests.md":
-    "7cb9be75e273615924455c4b7d7ec2e351fc6ea754ae1ce947ca5fc57664b4e7",
+    "dee74990f6bb1087ebe987565f10a7f31cc14ac3c535852156ea6399c28dcd93",
   "docs/delegation.md":
     "0c08479a354b551536493a34ff109c28baf8dd4b50f6ee6f09d7f3aa883133be",
   "docs/incidents.md":

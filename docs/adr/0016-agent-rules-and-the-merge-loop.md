@@ -61,8 +61,9 @@ bullet it belongs to, for example `  - Closes #N`, on one physical line; a
 description with no bullets puts its closing reference on a standalone line.
 Merge is unchanged: it already keeps only top-level bullets, so the squash
 message carries the change text without the bare reference, and GitHub
-honours a closing keyword wherever it appears. "One physical line" matters
-because a wrapped line under a nested item is joined onto its parent bullet.
+honours a closing keyword wherever it appears. "One physical line" mattered
+because, until 0.4.1, a wrapped line under a nested item was joined onto its
+parent bullet.
 ([#383](https://github.com/londontypescript/temple-bar/issues/383))
 
 Rejected: a separate `Closes:` list that merge strips, which would need a merge

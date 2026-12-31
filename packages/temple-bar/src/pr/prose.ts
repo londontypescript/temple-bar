@@ -191,7 +191,20 @@ function closingRun(line: string, from: number, length: number): number {
   return -1;
 }
 
-interface ScannedLine {
+/** Where a line sits among the list items around it. */
+interface ListPlace {
+  /** How many list items the line's text is in, one inside the other. */
+  readonly items: number;
+  /** How many of those start on this line. */
+  readonly started: number;
+}
+
+/** Counts the list items, and not the quotes, in `containers`. */
+function countItems(containers: readonly Container[]): number {
+  return containers.filter((container) => container !== "quote").length;
+}
+
+interface ScannedLine extends ListPlace {
   readonly masked: string;
   readonly visible: string;
   /** True when a comment or a code block hides the line break before this
@@ -199,15 +212,23 @@ interface ScannedLine {
   readonly continues: boolean;
 }
 
+/** A line that carries on one above has no place of its own. */
+const NO_PLACE: ListPlace = { items: 0, started: 0 };
+
 /** A line inside a comment or code block that opened on a line above. */
-const HIDDEN: ScannedLine = { masked: "", visible: "", continues: true };
+const HIDDEN: ScannedLine = {
+  masked: "",
+  visible: "",
+  continues: true,
+  ...NO_PLACE,
+};
 
 /** The line a code block opens on. When a top-level list item starts there
  * too, its marker stays visible, so the item's text after the block still
  * belongs to an item. */
-function opensCode(line: string): ScannedLine {
+function opensCode(line: string, place: ListPlace): ScannedLine {
   const visible = TOP_LEVEL_MARKER.exec(line)?.[0] ?? "";
-  return { masked: "", visible, continues: false };
+  return { masked: "", visible, continues: false, ...place };
 }
 
 /**
@@ -244,6 +265,7 @@ function scan(text: string): ScannedLine[] {
         masked: ` ${after.masked}`,
         visible: after.visible,
         continues: true,
+        ...NO_PLACE,
       });
       continue;
     }
@@ -290,18 +312,22 @@ function scan(text: string): ScannedLine[] {
     if (!carriesOn) {
       containers = [...containers.slice(0, depth), ...started];
     }
+    const place: ListPlace = {
+      items: countItems(containers),
+      started: countItems(started),
+    };
 
     inParagraph = false;
     if (opener !== undefined) {
       fence = { marker: opener.charAt(0), length: opener.length };
       inIndentedCode = false;
-      out.push(opensCode(line));
+      out.push(opensCode(line, place));
       continue;
     }
     if (!carriesOn && !blank && INDENTED_CODE.test(rest)) {
       const sameBlock = inIndentedCode && started.length === 0;
       inIndentedCode = true;
-      out.push(sameBlock ? HIDDEN : opensCode(line));
+      out.push(sameBlock ? HIDDEN : opensCode(line, place));
       continue;
     }
     inIndentedCode = false;
@@ -312,7 +338,7 @@ function scan(text: string): ScannedLine[] {
     if (!blank && !ownBlock && !underline) {
       inParagraph = true;
     }
-    out.push({ masked, visible, continues: false });
+    out.push({ masked, visible, continues: false, ...place });
   }
   return out;
 }
@@ -324,19 +350,26 @@ export function proseLines(text: string): string[] {
   return scan(text).map((line) => line.masked);
 }
 
+/** A line of the description as `visibleLines` gives it. */
+interface VisibleLine extends ListPlace {
+  readonly text: string;
+}
+
 /** The description for a reader that copies it: the source text, code spans
- * included, without its comments and code blocks. A comment over several
- * lines leaves no line break, because GitHub shows the text either side of
- * it as one line; a code block leaves one blank line, or the marker of the
- * top-level list item that opens with it. */
-export function visibleLines(text: string): string[] {
-  const out: string[] = [];
-  for (const { visible, continues } of scan(text)) {
-    if (continues) {
-      out.push(`${out.pop() ?? ""}${visible}`);
-    } else {
-      out.push(visible);
-    }
+ * included, without its comments and code blocks, and where each line sits
+ * among the list items. A comment over several lines leaves no line break,
+ * because GitHub shows the text either side of it as one line; a code block
+ * leaves one blank line, or the marker of the top-level list item that opens
+ * with it. */
+export function visibleLines(text: string): VisibleLine[] {
+  const out: VisibleLine[] = [];
+  for (const { visible, continues, items, started } of scan(text)) {
+    const opener = continues ? out.pop() : undefined;
+    out.push(
+      opener === undefined
+        ? { text: visible, items, started }
+        : { ...opener, text: `${opener.text}${visible}` },
+    );
   }
   return out;
 }
