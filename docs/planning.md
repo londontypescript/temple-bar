@@ -66,11 +66,11 @@ category.
   the size limits allow: one for plain documentation and, if this project
   writes text into other projects, one for that text. Text is prose for
   people or agents to read, never what a program prints, asks or checks.
-- Each planned milestone gets one tracking issue, "Release X.Y.0", opened
-  with its plan's pull request and carrying the milestone. It links the
-  plan, lists the phases with their issues, ratings and state, and holds
-  the status to resume from; progress still goes on the work issues. It
-  closes when the release ships.
+- Each release milestone, patches included, gets one tracking issue,
+  "Release X.Y.Z", opened with its plan's pull request and carrying the
+  milestone. It links the plan, lists the phases with their issues, ratings
+  and state, and holds the status to resume from; progress still goes on the
+  work issues. It closes when the release ships.
 - Progress goes on the issues, never in the plan.
 
 ## Open questions

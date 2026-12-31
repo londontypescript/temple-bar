@@ -343,7 +343,7 @@ const APPROVED_COMPANION_SHA256: Readonly<Record<string, string>> = {
   "docs/phase-boundaries.md":
     "83cf7056b33c0bfeef32f6bc8c923d42b2fe2e250c42c255cbda8b4eb27e0149",
   "docs/planning.md":
-    "53d0d546b8fb7eaae0c201c886f9b8c38cb973e0d1fe85517f1e630d01ff7a9b",
+    "f224b6b150110077133affc6ff5cb8af23fcccb6bf6db9130742faf246068170",
   "docs/pull-requests.md":
     "7cb9be75e273615924455c4b7d7ec2e351fc6ea754ae1ce947ca5fc57664b4e7",
   "docs/delegation.md":
