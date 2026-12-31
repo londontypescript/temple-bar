@@ -11,6 +11,60 @@ import type { Snapshot } from "./snapshot.ts";
 
 const PACKAGE_NAME = "@londontypescript/temple-bar";
 
+/** The oldest Node major setup may leave a plain `>=` naming. Written out here
+ * on purpose: taken from setup's code, a wrong value there would be expected
+ * here too. A test compares it with the package's own `engines.node`. */
+const NODE_FLOOR_MAJOR = 26;
+export const NODE_FLOOR = `>=${String(NODE_FLOOR_MAJOR)}`;
+
+/** Predicts `engines` from the original alone, and says what each difference
+ * breaks: only `node` may change, and only when it is missing or too low. */
+function engineFindings(
+  original: Record<string, unknown>,
+  written: Record<string, unknown>,
+): string[] {
+  const before = Object.hasOwn(original, "engines")
+    ? object(original.engines)
+    : {};
+  if (before === undefined)
+    return isDeepStrictEqual(written.engines, original.engines)
+      ? []
+      : ["package.json: preserved field engines changed"];
+  const after = object(written.engines) ?? {};
+  const findings: string[] = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)]))
+    if (key !== "node" && !isDeepStrictEqual(after[key], before[key]))
+      findings.push(`package.json: preserved engines key ${key} changed`);
+
+  const declared = before.node;
+  const found = `found ${after.node === undefined ? "nothing" : JSON.stringify(after.node)}`;
+  if (!Object.hasOwn(before, "node")) {
+    if (after.node !== NODE_FLOOR)
+      findings.push(
+        `package.json: missing engines.node must be added as ${NODE_FLOOR}, ${found}`,
+      );
+    return findings;
+  }
+  const lowest =
+    typeof declared === "string"
+      ? /^>=\s*(\d+)(\.\d+)?(\.\d+)?$/.exec(declared.trim())?.[1]
+      : undefined;
+  const shown = JSON.stringify(declared);
+  if (lowest !== undefined && Number(lowest) < NODE_FLOOR_MAJOR) {
+    if (after.node !== NODE_FLOOR)
+      findings.push(
+        `package.json: engines.node ${shown} must be raised to ${NODE_FLOOR}, ${found}`,
+      );
+  } else if (!isDeepStrictEqual(after.node, declared)) {
+    findings.push(
+      lowest === undefined
+        ? `package.json: engines.node ${shown} is not a plain >= and must be left alone, ${found}`
+        : `package.json: engines.node ${shown} is already high enough and must be kept, ${found}`,
+    );
+  }
+  return findings;
+}
+
 export function validateManifest(
   snapshot: Snapshot,
   writtenText: string | undefined,
@@ -31,10 +85,11 @@ export function validateManifest(
   const scripts = object(original.scripts) ?? {};
   const actualScripts = object(written.scripts) ?? {};
   for (const [key, value] of Object.entries(original)) {
-    if (["scripts", "devDependencies"].includes(key)) continue;
+    if (["scripts", "devDependencies", "engines"].includes(key)) continue;
     if (!isDeepStrictEqual(written[key], value))
       findings.push(`package.json: preserved field ${key} changed`);
   }
+  findings.push(...engineFindings(original, written));
   for (const [key, value] of Object.entries(scripts)) {
     if (key !== "prepare" && !isDeepStrictEqual(actualScripts[key], value))
       findings.push(`package.json: preserved script ${key} changed`);
