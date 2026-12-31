@@ -335,29 +335,33 @@ void test("a rule of spaced bullets is not a list, and a list item can hold one"
   ]);
 });
 
-void test("visibleLines says how many list items a line is in, and how many start on it", () => {
+void test("visibleLines says how many list items and quotes a line is in, and how many items start on it", () => {
   const place = (...text: string[]) =>
-    visibleLines(text.join("\n")).map(({ items, started }) => [items, started]);
+    visibleLines(text.join("\n")).map(({ items, started, quotes }) => [
+      items,
+      started,
+      quotes,
+    ]);
   assert.deepEqual(
     place("- one", "wraps", "  1. > two", "wraps", "", "  one", "", "none"),
     [
-      [1, 1],
-      [1, 0],
-      [2, 1],
-      [2, 0],
-      [2, 0],
-      [1, 0],
-      [1, 0],
-      [0, 0],
+      [1, 1, 0],
+      [1, 0, 0],
+      [2, 1, 1],
+      [2, 0, 1],
+      [2, 0, 0],
+      [1, 0, 0],
+      [1, 0, 0],
+      [0, 0, 0],
     ],
   );
   // A comment's or code block's lines take the place of the one it opens on.
   assert.deepEqual(
     place("- - ```", "    code", "    ```", "  one <!--", "--> more", "> none"),
     [
-      [2, 2],
-      [1, 0],
-      [0, 0],
+      [2, 2, 0],
+      [1, 0, 0],
+      [0, 0, 1],
     ],
   );
 });

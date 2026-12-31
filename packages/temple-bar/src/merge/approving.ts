@@ -9,8 +9,8 @@
 //     sees what they are saying yes to.
 //   - machinery: changes to what checks this repository (CI workflows, the
 //     lint, format, test and TypeScript config, the root scripts the gate
-//     runs, the hook install, the pinned temple-bar). A pull request that changes
-//     these changes how every later pull request is judged.
+//     runs, the hook install, the pinned temple-bar). A pull request that
+//     changes these changes how every later pull request is judged.
 //   - dependencies: packages added, removed, or moved to a new major
 //     version, from each package.json the pull request touches. Agents are
 //     best reviewed by the libraries they pull in.

@@ -94,6 +94,42 @@ void test("a line back at the bullet's own indentation after a blank line is kep
   );
 });
 
+void test("a quote inside a bullet is left out, and the bullet's own text after it kept", () => {
+  for (const quote of [
+    ["", "  > Old output", "  > Retry limit exceeded"],
+    ["  > Old output", "  > Retry limit exceeded"],
+    ["  > Old output", "  retry limit exceeded"],
+    ["  > Old output", "retry limit exceeded"],
+    ["  > Old output", "  >", "  > > Retry limit exceeded"],
+  ]) {
+    assert.deepEqual(
+      bullets(
+        "- Fix the runner.",
+        ...quote,
+        "",
+        "  It now retries.",
+        "- Next change.",
+      ),
+      ["Fix the runner. It now retries.", "Next change."],
+      JSON.stringify(quote),
+    );
+  }
+});
+
+void test("a > in the middle of a bullet's text or in its code is no quote", () => {
+  assert.deepEqual(
+    bullets("- Refuse a > b", "  and `> c`", "  `> d` too", "  \\> e"),
+    ["Refuse a > b and `> c` `> d` too \\> e"],
+  );
+});
+
+void test("a bullet that opens with a quote keeps that quote, and no later one", () => {
+  assert.deepEqual(
+    bullets("- > Fix", "  > the runner", "", "  > Old output", "- Next"),
+    ["> Fix > the runner", "Next"],
+  );
+});
+
 void test("a bullet goes on after an example in it, whatever the line endings", () => {
   assert.deepEqual(
     bullets("- one", "  ```", "  example", "  ```", "  goes on", "- two"),

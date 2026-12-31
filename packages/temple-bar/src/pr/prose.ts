@@ -191,12 +191,14 @@ function closingRun(line: string, from: number, length: number): number {
   return -1;
 }
 
-/** Where a line sits among the list items around it. */
+/** Where a line sits among the list items and quotes around it. */
 interface ListPlace {
   /** How many list items the line's text is in, one inside the other. */
   readonly items: number;
   /** How many of those start on this line. */
   readonly started: number;
+  /** How many quotes the line's text is in, with or without its own `>`. */
+  readonly quotes: number;
 }
 
 /** Counts the list items, and not the quotes, in `containers`. */
@@ -213,7 +215,7 @@ interface ScannedLine extends ListPlace {
 }
 
 /** A line that carries on one above has no place of its own. */
-const NO_PLACE: ListPlace = { items: 0, started: 0 };
+const NO_PLACE: ListPlace = { items: 0, started: 0, quotes: 0 };
 
 /** A line inside a comment or code block that opened on a line above. */
 const HIDDEN: ScannedLine = {
@@ -315,6 +317,7 @@ function scan(text: string): ScannedLine[] {
     const place: ListPlace = {
       items: countItems(containers),
       started: countItems(started),
+      quotes: containers.length - countItems(containers),
     };
 
     inParagraph = false;
@@ -357,17 +360,17 @@ interface VisibleLine extends ListPlace {
 
 /** The description for a reader that copies it: the source text, code spans
  * included, without its comments and code blocks, and where each line sits
- * among the list items. A comment over several lines leaves no line break,
- * because GitHub shows the text either side of it as one line; a code block
- * leaves one blank line, or the marker of the top-level list item that opens
- * with it. */
+ * among the list items and quotes. A comment over several lines leaves no
+ * line break, because GitHub shows the text either side of it as one line; a
+ * code block leaves one blank line, or the marker of the top-level list item
+ * that opens with it. */
 export function visibleLines(text: string): VisibleLine[] {
   const out: VisibleLine[] = [];
-  for (const { visible, continues, items, started } of scan(text)) {
+  for (const { visible, continues, items, started, quotes } of scan(text)) {
     const opener = continues ? out.pop() : undefined;
     out.push(
       opener === undefined
-        ? { text: visible, items, started }
+        ? { text: visible, items, started, quotes }
         : { ...opener, text: `${opener.text}${visible}` },
     );
   }
