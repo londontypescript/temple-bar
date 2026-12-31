@@ -87,6 +87,8 @@ const TOOL_CONFIGS: Readonly<Record<string, string>> = {
   "oxfmt.config.mts": "format config",
   "biome.json": "lint and format config",
   "biome.jsonc": "lint and format config",
+  ".biome.json": "lint and format config",
+  ".biome.jsonc": "lint and format config",
   ".editorconfig": "format config",
   ...Object.fromEntries(
     SCRIPT_EXTENSIONS.flatMap((extension) => [
@@ -121,6 +123,8 @@ void test("a name close to a tool's config is not named", () => {
     "oxfmt.config.json",
     "biome.json.bak",
     "my-biome.json",
+    ".biome.json.bak",
+    "x.biome.json",
     ".editorconfig.example",
     "editorconfig",
     "vitest.config.json",

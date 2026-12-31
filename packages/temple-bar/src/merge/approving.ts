@@ -46,7 +46,7 @@ const MACHINERY_FILES: readonly (readonly [RegExp, string])[] = [
   ],
   [/(^|\/)(\.oxlintrc\.jsonc?|oxlint\.config\.m?ts)$/, "lint config"],
   [/(^|\/)(\.oxfmtrc\.jsonc?|oxfmt\.config\.m?ts)$/, "format config"],
-  [/(^|\/)biome\.jsonc?$/, "lint and format config"],
+  [/(^|\/)\.?biome\.jsonc?$/, "lint and format config"],
   // Prettier and oxfmt read their defaults from it.
   [/(^|\/)\.editorconfig$/, "format config"],
   // A test runner's config decides which tests run at all. Vitest reads
