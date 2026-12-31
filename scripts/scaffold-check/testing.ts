@@ -82,6 +82,9 @@ export function install(dir: string, registry = FAKE_REGISTRY): void {
     object(pkg.devEngines)?.packageManager === undefined
   )
     pkg.packageManager = "pnpm@10.34.5";
+  const engines = pkg.engines === undefined ? {} : object(pkg.engines);
+  if (engines !== undefined && !Object.hasOwn(engines, "node"))
+    pkg.engines = { ...engines, node: ">=26" };
   const agents = (() => {
     try {
       return readFileSync(path.join(dir, "AGENTS.md"), "utf8");
