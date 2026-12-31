@@ -26,6 +26,49 @@ void test("reads the first sentence of the paragraph under the band", () => {
   );
 });
 
+const BADGES = [
+  "[![npm](https://img.example/npm/v/%40scope%2Fname)](https://npm.example/name)",
+  "[![Licence: MIT](https://img.example/licence?a=b%20c&d=e)](LICENSE)",
+].join("\n");
+
+void test("one row of badges may sit between the band and the paragraph", () => {
+  const readme = `${BAND}\n\n${BADGES}\n\nOne line about it. More.\n`;
+  assert.equal(readmeDescription(readme), "One line about it.");
+  assert.equal(
+    readmeDescription(readme.replaceAll("\n", "\r\n")),
+    "One line about it.",
+  );
+  assert.deepEqual(readmeOpeningBlock(readme), {
+    text: "One line about it. More.",
+    start: 10,
+    end: 11,
+  });
+});
+
+void test("a row of badges is only badges, once, and under a band", () => {
+  const plain = "One line about it.";
+  const [badge = ""] = BADGES.split("\n");
+  for (const readme of [
+    `${BADGES}\n\n${plain}\n`,
+    `${BAND}\n\n${BADGES}\n\n${BADGES}\n\n${plain}\n`,
+    `${BAND}\n\n${BADGES}\n${plain}\n`,
+    `${BAND}\n\n${badge} New.\n\n${plain}\n`,
+    // Without a blank line, the badges are still inside the band's HTML and
+    // show as raw text.
+    `${BAND}\n${BADGES}\n\n${plain}\n`,
+    // A target that isn't an address: its text shows on the page.
+    `${BAND}\n\n[![a](https://img.example/a.svg)](<b>Extra</b>)\n\n${plain}\n`,
+    `${BAND}\n\n[![a](https://img.example/a.svg<b>Extra</b>)](LICENSE)\n\n${plain}\n`,
+    `${BAND}\n\n[![a\\](https://img.example/a.svg)](LICENSE)\n\n${plain}\n`,
+    `${BAND}\n\n[A link](https://example.com)\n\n${plain}\n`,
+    `${BAND}\n\n![An image](https://example.com/a.svg)\n\n${plain}\n`,
+    `${BAND}\n\n${BADGES}\n\n# Title\n\n${plain}\n`,
+    `${BAND}\n\n${BADGES}\n`,
+  ]) {
+    assert.notEqual(readmeDescription(readme), plain, readme);
+  }
+});
+
 void test("the band is optional, and a paragraph's lines join into one", () => {
   assert.equal(
     readmeDescription("One line,\nwrapped about it. Then more.\n"),

@@ -1,6 +1,6 @@
 # ADR 0009: The README, AGENTS.md and who writes them
 
-Date: 2026-10-01, updated 2026-11-18. Status: accepted (decisions 1, 12, 19,
+Date: 2026-10-01, updated 2026-12-31. Status: accepted (decisions 1, 12, 19,
 36 and 56).
 
 ## Context
@@ -34,7 +34,11 @@ repositories, the description became that paragraph's first sentence with
 the quote after it, the pre-release note was dropped, the "Why" section
 moved ahead of the requirements, the incident loop lost its "in progress"
 note, and the full list of what setup does moved to
-[docs/what-setup-does.md](../what-setup-does.md).
+[docs/what-setup-does.md](../what-setup-does.md). On 2026-12-31
+([#585](https://github.com/londontypescript/temple-bar/issues/585)) one row of
+badges was allowed between the band and the opening paragraph, holding nothing
+but badges, one to a line in the source. The paragraph is still the first
+text, and its first sentence is still compared word for word with every copy.
 
 **Decision 12: the TypeScript trademark.** temple-bar's README and packages
 carry no trademark disclaimer, because the name temple-bar doesn't use the

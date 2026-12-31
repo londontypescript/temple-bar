@@ -26,13 +26,39 @@ function isBand(inside: readonly string[]): boolean {
   );
 }
 
+/** One badge alone on its line: an image from an https address, inside a
+ * link. Only plain characters fit in its name and addresses, so Markdown
+ * always reads it as a badge and none of it shows as text. */
+const BADGE =
+  /^\[!\[[\w .:-]+\]\(https:\/\/[\w./:?&=%@#~+-]+\)\]\([\w./:?&=%@#~+-]+\)$/;
+
+/** The first line at or after `from` that isn't blank. */
+function skipBlank(lines: readonly string[], from: number): number {
+  let at = from;
+  while (lines[at]?.trim() === "") {
+    at += 1;
+  }
+  return at;
+}
+
+/** The end (exclusive) of the block of text that starts at `from`: the next
+ * blank line, or the end of the file. */
+function blockEnd(lines: readonly string[], from: number): number {
+  let at = from;
+  while (at < lines.length && lines[at]?.trim() !== "") {
+    at += 1;
+  }
+  return at;
+}
+
 /** The README's opening paragraph: its lines joined by spaces, and where it
  * sits, from its first line (`start`) to the blank line or end of file
  * after it (`end`, exclusive), as indices into the README's lines. It is
  * the first block of text after an optional header band (a `<p>` block
- * holding a `<picture>`), with no title before it. Undefined when the
- * README opens with anything else, such as a heading (an underlined one
- * too), a quote or a list: then there is no plain paragraph to read the
+ * holding a `<picture>`) and, under a band and a blank line only, one
+ * optional row of badges, one to a line, with no title before it. Undefined
+ * when the README opens with anything else, such as a heading (an underlined
+ * one too), a quote or a list: then there is no plain paragraph to read the
  * description from. */
 export function readmeOpeningBlock(
   readme: string,
@@ -46,15 +72,16 @@ export function readmeOpeningBlock(
     if (close < 0 || !isBand(lines.slice(1, close))) {
       return undefined;
     }
-    start = close + 1;
+    start = skipBlank(lines, close + 1);
+    const rowEnd = blockEnd(lines, start);
+    // Until a blank line, Markdown reads what follows as the band's HTML.
+    const apart = start > close + 1;
+    if (apart && lines.slice(start, rowEnd).every((line) => BADGE.test(line))) {
+      start = rowEnd;
+    }
   }
-  while (lines[start]?.trim() === "") {
-    start += 1;
-  }
-  let end = start;
-  while (end < lines.length && lines[end]?.trim() !== "") {
-    end += 1;
-  }
+  start = skipBlank(lines, start);
+  const end = blockEnd(lines, start);
   const paragraph = lines.slice(start, end).map((line) => line.trim());
   // A line of only = or - under text makes the text a heading.
   if (paragraph.slice(1).some((line) => /^(=+|-+)$/.test(line))) {
