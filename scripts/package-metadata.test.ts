@@ -44,7 +44,7 @@ function readmeSentence(): string {
   const sentence = readmeDescription(read("README.md"));
   assert.ok(
     sentence !== undefined,
-    "README.md must open with a plain paragraph, after the header band and with no title, whose first sentence is the one-line description.",
+    "README.md must open with a plain paragraph, after the header band and at most one row of badges, with no title, whose first sentence is the one-line description.",
   );
   return sentence;
 }
