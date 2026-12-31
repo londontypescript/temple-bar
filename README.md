@@ -5,6 +5,11 @@
   </picture>
 </p>
 
+[![npm version](https://img.shields.io/npm/v/%40londontypescript%2Ftemple-bar)](https://www.npmjs.com/package/@londontypescript/temple-bar)
+[![Node version](https://img.shields.io/node/v/%40londontypescript%2Ftemple-bar)](https://nodejs.org)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
+[![Incidents fixed](https://img.shields.io/github/issues-search/londontypescript/temple-bar?query=label%3Aincident%20is%3Aclosed&label=incidents%20fixed&color=3178c6)](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident+is%3Aclosed)
+
 Temple Bar is the London TypeScript workflow, enforced on AI coding agents via git hooks, a quality gate and GitHub rules. Agents drift: after a long session or a context reset, the agent that used branches all day commits straight to `main`. Written instructions don't stop that, so Temple Bar refuses the change instead. London TypeScript's own projects run on it, and any TypeScript project using pnpm in a GitHub organisation can adopt it as it is.
 
 > A rule that exists only as prose is a rule that will eventually be violated.
@@ -63,10 +68,14 @@ Capture is prompted by the rules, not enforced: nothing checks that an agent pro
 
 ## Temple Bar in use
 
-- **314** merged pull requests across **4** repositories
-- **40** [incidents](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident) raised, **36** closed
+| Figure                                                                                       |   Count |
+| :------------------------------------------------------------------------------------------- | ------: |
+| Merged pull requests                                                                         | **342** |
+| Repositories                                                                                 |   **5** |
+| [Incidents](https://github.com/londontypescript/temple-bar/issues?q=label%3Aincident) raised |  **40** |
+| Incidents closed                                                                             |  **37** |
 
-_Last updated: 20 December 2026_
+_Last updated: 31 December 2026_
 
 ## You need
 
