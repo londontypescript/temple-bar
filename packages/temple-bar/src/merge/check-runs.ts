@@ -7,6 +7,7 @@
 // replacement, a re-run) was measured on real GitHub; the tables are on
 // londontypescript/temple-bar#303.
 
+import { GITHUB_ACTIONS_APP_ID } from "../judge/workflow.ts";
 import {
   decide,
   isRerunning,
@@ -40,18 +41,21 @@ export interface Check {
   /** The workflow run whose result this is, or that the check waits for;
    * undefined for a check from outside GitHub Actions. */
   readonly run?: WorkflowRun;
-  /** Why running that run again wouldn't clear the failure: newer results
-   * didn't ("buried"), or jobs share the name ("shared"). */
+  /** Why the failure isn't an ordinary one: newer results didn't clear it
+   * ("buried"), or jobs share the name ("shared"). */
   readonly stuck?: "buried" | "shared";
   /** True while the check waits for GitHub to list the workflow run that a
    * newer check run of its name belongs to. */
   readonly unlisted?: true;
 }
 
-/** One attempt of one workflow run, as far as one check name goes. */
-interface AttemptResult {
+interface RowResult {
   readonly outcome: Outcome;
   readonly detail: string;
+}
+
+/** One attempt of one workflow run, as far as one check name goes. */
+interface AttemptResult extends RowResult {
   readonly run: WorkflowRun;
   readonly shared?: true;
 }
@@ -66,11 +70,10 @@ const WORST_FIRST: readonly Outcome[] = [
   "passed",
 ];
 
-function worstOf(run: WorkflowRun, rows: readonly CheckRun[]): AttemptResult {
+function worstOf(rows: readonly CheckRun[]): RowResult {
   const results = rows.map((row) => ({
     outcome: outcomeOf(row.status, row.conclusion),
     detail: row.conclusion ?? row.status,
-    run,
   }));
   return results.reduce((worst, result) =>
     WORST_FIRST.indexOf(result.outcome) < WORST_FIRST.indexOf(worst.outcome)
@@ -82,11 +85,15 @@ function worstOf(run: WorkflowRun, rows: readonly CheckRun[]): AttemptResult {
 /** A workflow run's results for one check name, newest attempt first, from
  * its check runs, newest first.
  *
- * A check run doesn't say which attempt or job it belongs to, and two jobs
- * can share a name. But every attempt lists each job of the run again, so in
- * id order the rows divide evenly into the attempts. An attempt counts as
- * its worst row: otherwise one job's pass could clear the failure of another
- * of the same name. */
+ * A check run doesn't say which attempt or job it belongs to. One row for
+ * each attempt is one job and its reruns. Any other number means that jobs
+ * share the name, where one job's pass could clear another's failure, or
+ * that GitHub's attempt number is behind its checks. Then the name passes
+ * only if the newest of as many equal shares as there are attempts all
+ * passed. An attempt lists every job of the run again, so that share holds
+ * the whole newest attempt, and an attempt number that is behind only makes
+ * it larger. (A matrix skipped as a whole lists one row, not one for each of
+ * its jobs, so a later attempt that runs it can hold more than its share.) */
 function attemptResults(
   run: WorkflowRun,
   rows: readonly CheckRun[],
@@ -97,19 +104,22 @@ function attemptResults(
   const going = rows.find((row) => row.status !== "completed");
   if (run.status === "completed" && going !== undefined) {
     // A finished run has no unfinished check, so a new attempt has started
-    // that GitHub's list of runs doesn't show yet.
+    // that GitHub's list of runs didn't show yet.
     return [{ outcome: "rerunning", detail: going.status, run }];
   }
-  const jobs = rows.length / run.attempt;
-  if (Number.isInteger(jobs)) {
-    return Array.from({ length: run.attempt }, (_, attempt) =>
-      worstOf(run, rows.slice(attempt * jobs, (attempt + 1) * jobs)),
-    );
+  if (rows.length === run.attempt) {
+    return rows.map((row) => ({ ...worstOf([row]), run }));
   }
-  const worst = worstOf(run, rows);
-  return worst.outcome === "failed" || worst.outcome === "cancelled"
-    ? [{ ...worst, outcome: "failed", shared: true }]
-    : [worst];
+  // With fewer rows than attempts, any of them could be in the newest.
+  const share =
+    rows.length > run.attempt
+      ? Math.ceil(rows.length / run.attempt)
+      : rows.length;
+  const newest = worstOf(rows.slice(0, share));
+  const result = newest.outcome === "passed" ? newest : worstOf(rows);
+  return result.outcome === "failed" || result.outcome === "cancelled"
+    ? [{ ...result, outcome: "failed", run, shared: true }]
+    : [{ ...result, run }];
 }
 
 /** A check run with the workflow run that made it. */
@@ -152,7 +162,8 @@ function decideCheck(
         inRun.map(({ row }) => row),
       ),
   );
-  const [newest = worstOf(latest.run, [latest.row]), ...older] = attempts;
+  const [newest = { ...worstOf([latest.row]), run: latest.run }, ...older] =
+    attempts;
   const { state, by, buried } = decide(newest, older);
   const stuck = by.shared === true ? "shared" : buried ? "buried" : undefined;
   return {
@@ -176,8 +187,10 @@ function newer(seen: CheckRun | undefined, row: CheckRun): CheckRun {
  *
  * A check run whose suite belongs to no listed workflow run (any from
  * outside GitHub Actions, or one GitHub listed a moment too early) is
- * compared only within its own suite, and its newest result alone counts:
- * its workflow isn't known, so one in another suite might be a copycat's. */
+ * compared only within its own suite: its workflow isn't known, so one in
+ * another suite might be a copycat's. An outside app's newest result alone
+ * counts. From GitHub Actions the worst does, because jobs can share the
+ * name and no run says how many attempts there were. */
 export function decideChecks(
   checkRuns: readonly CheckRun[],
   workflowRuns: readonly WorkflowRun[],
@@ -194,10 +207,7 @@ export function decideChecks(
       placed.push({ row, run });
     }
   }
-  // A check run is known to come from GitHub Actions by its app, which is
-  // the one that made the check runs of the listed workflow runs.
-  const actionsApps = new Set(placed.map(({ row }) => row.app));
-  const unlisted = unplaced.filter((row) => actionsApps.has(row.app));
+  const unlisted = unplaced.filter((row) => row.app === GITHUB_ACTIONS_APP_ID);
 
   const checks: Check[] = [];
   for (const group of Map.groupBy(
@@ -218,13 +228,15 @@ export function decideChecks(
     (row) => `${String(row.app)} ${String(row.suite)}\n${row.name}`,
   ).values()) {
     if (first !== undefined) {
-      const row = rest.reduce(newer, first);
-      const outcome = outcomeOf(row.status, row.conclusion);
+      const isActions = first.app === GITHUB_ACTIONS_APP_ID;
+      const result = worstOf(
+        isActions ? [first, ...rest] : [rest.reduce(newer, first)],
+      );
       checks.push({
-        name: row.name,
-        state: decide({ outcome }, []).state,
-        detail: row.conclusion ?? row.status,
-        ...(unlisted.includes(row) ? { unlisted: true } : {}),
+        name: first.name,
+        state: decide(result, []).state,
+        detail: result.detail,
+        ...(isActions ? { unlisted: true } : {}),
       });
     }
   }

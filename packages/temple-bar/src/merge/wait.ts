@@ -99,7 +99,7 @@ const BURIED =
 
 function wayOutOfChecks(run: WorkflowRun, checks: readonly Check[]): string {
   if (checks.some((check) => check.stuck === "shared")) {
-    return "Jobs in it share a name, and GitHub's results for that name don't divide evenly into the run's attempts, so merge can't tell whether the failure was cleared: push a new commit.";
+    return `Jobs in it share a name, or GitHub's list of runs is behind a rerun, and the newest results aren't all successes. If merge still refuses when run again, rerun all of it once it has finished with \`gh run rerun ${String(run.id)}\`, or push a new commit.`;
   }
   if (checks.some((check) => check.stuck === "buried")) {
     return BURIED;
@@ -154,15 +154,9 @@ export function describeFailures(
     : [summary.join("; "), ...runs.map((line) => `   ${line}`)].join("\n");
 }
 
-const STILL_CHANGING =
-  "GitHub's list of workflow runs, which is still changing";
-
 /** What merge waits for, each thing once: a run only when no check it holds
  * up is named. `detailed` adds GitHub's word for where each one is. */
 export function waitingFor(verdict: Verdict, detailed = false): string[] {
-  if (verdict.stillChanging) {
-    return [STILL_CHANGING];
-  }
   const { pending, missing, pendingRuns } = verdict;
   const named = new Set(pending.map((check) => check.run?.id));
   const runs = pendingRuns.filter((run) => !named.has(run.id));
@@ -182,9 +176,6 @@ export function waitingFor(verdict: Verdict, detailed = false): string[] {
  * status, so one waiting for a deployment approval can be recognised, and
  * says when a check waited for a workflow run GitHub never listed. */
 function describeTimeout(commit: Commit, verdict: Verdict): string {
-  if (verdict.stillChanging) {
-    return STILL_CHANGING;
-  }
   const list = [
     ...verdict.pending.map(
       (check) =>

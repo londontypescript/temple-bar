@@ -273,71 +273,70 @@ void test("a rerun that started after the workflow runs were read keeps the chec
   ]);
 });
 
-// Two jobs of one workflow run can have one name, and a check run doesn't
-// say which job or attempt it belongs to. Each list is in id order.
-for (const [what, attempts, rows, expected] of [
-  [
-    "one failed and the other passed after it",
-    1,
-    [["failure", "success"]],
-    "failed",
-  ],
+void test("in an Actions suite whose run isn't listed, a job's failure isn't hidden by another of its name", () => {
+  const failed = checkRun(1, 1, "completed", "failure");
+  const passed = checkRun(2, 1, "completed", "success");
+  const other = [workflowRun(10, 2, "completed")];
+  for (const workflowRuns of [[], other]) {
+    assert.deepEqual(outcome([failed, passed], workflowRuns), [
+      [TITLE, "failed", "failure"],
+    ]);
+  }
+});
+
+const WORDS = { S: "success", F: "failure", K: "skipped", C: "cancelled" };
+// Three jobs of one name in four attempts. The one that failed was skipped
+// from then on, but the middle one of three equal shares is all successes.
+const TWELVE = "F S S K S S S S K K S S";
+
+// Jobs of one workflow run can share a name, and a check run doesn't say
+// which job or attempt it belongs to. Each run is its attempt number, which
+// can be behind, and its results in id order.
+for (const [what, expected, ...history] of [
+  ["one failed and the other passed after it", "failed", [1, "F S"]],
   [
     "a later run skips the one that failed and passes the other",
-    1,
-    [
-      ["failure", "success"],
-      ["skipped", "success"],
-    ],
     "failed",
+    [1, "F S"],
+    [1, "K S"],
   ],
+  ["both pass in a rerun", "passed", [2, "F S S S"]],
+  ["a rerun skips the one that failed", "failed", [2, "F S K S"]],
+  ["a rerun cancels the other one", "failed", [2, "F S S C"]],
+  ["three jobs, attempt number right", "failed", [4, TWELVE]],
+  ["three jobs, attempt number behind", "failed", [3, TWELVE]],
   [
-    "both pass in a rerun",
-    2,
-    [["failure", "success", "success", "success"]],
-    "passed",
-  ],
-  [
-    "a rerun skips the one that failed and passes the other",
-    2,
-    [["failure", "success", "skipped", "success"]],
+    "three jobs, attempt number behind, the failure in an earlier run",
     "failed",
+    [1, "F S S"],
+    [3, TWELVE.replace("F", "S")],
   ],
-  [
-    "the rows don't divide into the attempts and one failed",
-    2,
-    [["failure", "success", "success"]],
-    "failed",
-  ],
-  [
-    "the rows don't divide into the attempts and one was cancelled",
-    2,
-    [["cancelled", "success", "success"]],
-    "failed",
-  ],
-  [
-    "the rows don't divide into the attempts and none failed",
-    2,
-    [["success", "success", "success"]],
-    "passed",
-  ],
+  ["all pass, attempt number behind", "passed", [2, "F S S S S S"]],
+  ["uneven, all pass since the failure", "passed", [2, "F S S"]],
+  ["uneven, the failure in the newest share", "failed", [2, "S F S"]],
+  ["uneven, none failed", "passed", [2, "S S S"]],
+  ["fewer results than attempts, one failed", "failed", [3, "F S"]],
 ] as const) {
   void test(`jobs sharing a name: ${what}: ${expected}`, () => {
     let id = 1;
-    const runs = rows.flatMap((conclusions, run) =>
-      conclusions.map((conclusion) =>
-        checkRun(id++, run + 1, "completed", conclusion),
-      ),
+    const runs = history.flatMap(([, letters], run) =>
+      letters
+        .split(" ")
+        .map((letter) =>
+          checkRun(
+            id++,
+            run + 1,
+            "completed",
+            WORDS[letter as keyof typeof WORDS],
+          ),
+        ),
     );
-    const workflowRuns = rows.map((_, run) =>
-      workflowRun(10 + run, run + 1, "completed", { attempt: attempts }),
+    const workflowRuns = history.map(([attempt], run) =>
+      workflowRun(10 + run, run + 1, "completed", { attempt }),
     );
     const [check, ...others] = decideChecks(runs, workflowRuns);
     assert.equal(check?.state, expected);
-    assert.equal(
-      check.stuck === "shared",
-      what.startsWith("the rows") && expected === "failed",
-    );
+    assert.equal(check.stuck, expected === "failed" ? "shared" : undefined);
     assert.deepEqual(others, []);
   });
 }

@@ -88,8 +88,8 @@ export interface Harness {
 export function harness(world: World): Harness {
   let merged = false;
   let prReads = 0;
-  let moment = 0;
-  let newRuns = 0;
+  let checkReads = 0;
+  let workflowRunReads = 0;
   let mergeRequests = 0;
   let tip = world.localTip;
   let gated = false;
@@ -237,16 +237,18 @@ export function harness(world: World): Harness {
       );
     }
     if (joined.includes("/check-runs")) {
-      const now = world.checkRuns[moment] ?? world.checkRuns.at(-1) ?? [];
-      const rows = now.map(checkRunRow);
+      const rows = (world.checkRuns[checkReads] ?? world.checkRuns.at(-1))?.map(
+        checkRunRow,
+      );
+      checkReads++;
       const all = joined.includes("filter=all");
-      return pagesAsked(args, all ? rows : latestOnly(rows));
+      return pagesAsked(args, all ? (rows ?? []) : latestOnly(rows ?? []));
     }
     if (joined.includes("/actions/runs?head_sha=")) {
-      const now = world.workflowRuns[moment] ?? world.workflowRuns.at(-1) ?? [];
-      const id = 9_000 + newRuns++;
-      const runs = now === "changing" ? [{ id, suite: id }] : now;
-      return pagesAsked(args, runs.map(workflowRunRow));
+      const runs =
+        world.workflowRuns[workflowRunReads] ?? world.workflowRuns.at(-1);
+      workflowRunReads++;
+      return pagesAsked(args, (runs ?? []).map(workflowRunRow));
     }
     if (joined.includes("/status?")) {
       return ok(lines(world.statuses));
@@ -264,7 +266,6 @@ export function harness(world: World): Harness {
     }
     if (joined.startsWith("pr merge")) {
       if (mergeRequests++ < world.mergeRefusals) {
-        moment++;
         return fail("Repository rule violations found");
       }
       merged = true;
@@ -328,7 +329,6 @@ export function harness(world: World): Harness {
     sleep: (ms) => {
       sleeps.push(ms);
       now += ms;
-      moment++;
       return Promise.resolve();
     },
     timing: {

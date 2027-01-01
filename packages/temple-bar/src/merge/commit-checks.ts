@@ -228,70 +228,25 @@ export interface Verdict {
   readonly pendingRuns: readonly WorkflowRun[];
   /** Whether any run at all is unfinished, replaced or not. */
   readonly anyRunGoing: boolean;
-  /** True when the runs never held still long enough to judge. Everything
-   * above is then empty: nothing failed and nothing passed. */
-  readonly stillChanging: boolean;
-}
-
-const STILL_CHANGING: Verdict = {
-  failed: [],
-  pending: [],
-  passed: [],
-  missing: [],
-  failedRuns: [],
-  pendingRuns: [],
-  anyRunGoing: false,
-  stillChanging: true,
-};
-
-/** How often the checks are read before merge leaves it to the next poll. */
-const MOST_ROUNDS = 3;
-
-/** What a verdict takes from the runs: which there are, their attempts, and
- * how each ended, if it has. Going from one unfinished status to another
- * changes nothing. */
-function stateOf(runs: readonly WorkflowRun[]): string {
-  return JSON.stringify(
-    runs
-      .toSorted((a, b) => a.id - b.id)
-      .map(({ id, attempt, conclusion }) => [id, attempt, conclusion ?? null]),
-  );
 }
 
 /** Reads and judges everything GitHub lists for the commit. Read by commit,
  * never by pull request, because a pull request's head can lag behind the
- * pushed commit.
- *
- * The runs are read before the checks and again after them, and nothing is
- * judged unless both reads agree. A rerun that starts and finishes between
- * the two lists would otherwise add an attempt's checks that the run's
- * attempt number doesn't count, and a new run would show checks that belong
- * to no listed run. Either could hide a failure. */
+ * pushed commit. The runs are read before the checks, so the checks are
+ * never older than the runs they are judged with: old green checks could
+ * otherwise be joined to a later run that says success over a skipped
+ * failure. */
 export async function readVerdict(
   ctx: Context,
   commit: Commit,
   cwd: string,
 ): Promise<Verdict> {
-  let runs = await readWholeList(ctx, workflowRunsQuery(commit), cwd);
-  for (let round = 1; round <= MOST_ROUNDS; round++) {
-    const checkRuns = await readWholeList(ctx, checkRunsQuery(commit), cwd);
-    const before = stateOf(runs);
-    runs = await readWholeList(ctx, workflowRunsQuery(commit), cwd);
-    if (stateOf(runs) === before) {
-      const statuses = await readStatuses(ctx, commit, cwd);
-      return judge(commit, runs, checkRuns, statuses);
-    }
-  }
-  return STILL_CHANGING;
-}
-
-function judge(
-  commit: Commit,
-  workflowRuns: readonly WorkflowRun[],
-  checkRuns: readonly CheckRun[],
-  statuses: readonly Check[],
-): Verdict {
-  const checks = [...decideChecks(checkRuns, workflowRuns), ...statuses];
+  const workflowRuns = await readWholeList(ctx, workflowRunsQuery(commit), cwd);
+  const checkRuns = await readWholeList(ctx, checkRunsQuery(commit), cwd);
+  const checks = [
+    ...decideChecks(checkRuns, workflowRuns),
+    ...(await readStatuses(ctx, commit, cwd)),
+  ];
   const inState = (state: Check["state"]) =>
     checks.filter((check) => check.state === state);
   const failed = inState("failed");
@@ -316,6 +271,5 @@ function judge(
       .filter(({ state }) => state === "pending")
       .map(({ run }) => run),
     anyRunGoing: workflowRuns.some((run) => run.status !== "completed"),
-    stillChanging: false,
   };
 }
