@@ -89,11 +89,13 @@ function worstOf(rows: readonly CheckRun[]): RowResult {
  * each attempt is one job and its reruns. Any other number means that jobs
  * share the name, where one job's pass could clear another's failure, or
  * that GitHub's attempt number is behind its checks. Then the name passes
- * only if the newest of as many equal shares as there are attempts all
- * passed. An attempt lists every job of the run again, so that share holds
- * the whole newest attempt, and an attempt number that is behind only makes
- * it larger. (A matrix skipped as a whole lists one row, not one for each of
- * its jobs, so a later attempt that runs it can hold more than its share.) */
+ * only if two sets of rows are all successes:
+ * - the newest of as many equal shares as there are attempts, because one of
+ *   the newest attempt's jobs may have failed. An attempt number that is
+ *   behind only makes the share larger.
+ * - every row newer than the newest failure, because a job that failed and
+ *   was then skipped is listed again, as skipped, in each later attempt.
+ *   With no failure here, one may be in an earlier run, so that is them all. */
 function attemptResults(
   run: WorkflowRun,
   rows: readonly CheckRun[],
@@ -110,12 +112,15 @@ function attemptResults(
   if (rows.length === run.attempt) {
     return rows.map((row) => ({ ...worstOf([row]), run }));
   }
+  const failure = rows.findIndex((row) =>
+    ["failed", "cancelled"].includes(worstOf([row]).outcome),
+  );
   // With fewer rows than attempts, any of them could be in the newest.
-  const share =
-    rows.length > run.attempt
-      ? Math.ceil(rows.length / run.attempt)
-      : rows.length;
-  const newest = worstOf(rows.slice(0, share));
+  const needed =
+    failure === -1 || rows.length < run.attempt
+      ? rows.length
+      : Math.max(failure, Math.ceil(rows.length / run.attempt));
+  const newest = worstOf(rows.slice(0, needed));
   const result = newest.outcome === "passed" ? newest : worstOf(rows);
   return result.outcome === "failed" || result.outcome === "cancelled"
     ? [{ ...result, outcome: "failed", run, shared: true }]

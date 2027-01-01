@@ -161,7 +161,7 @@ void test("a failure among jobs that share a name says so", async () => {
   });
   assert.match(
     error,
-    /gate \(failure\)\n {3}gate: .* Jobs in it share a name, .* when run again, .* `gh run rerun 100`, or push a new commit\.\n$/,
+    /gate \(failure\)\n {3}gate: .* Jobs in it share a name, .* when run again, .* `gh run rerun 100`; .* push a new commit\.\n$/,
   );
 });
 

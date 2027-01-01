@@ -99,7 +99,7 @@ const BURIED =
 
 function wayOutOfChecks(run: WorkflowRun, checks: readonly Check[]): string {
   if (checks.some((check) => check.stuck === "shared")) {
-    return `Jobs in it share a name, or GitHub's list of runs is behind a rerun, and the newest results aren't all successes. If merge still refuses when run again, rerun all of it once it has finished with \`gh run rerun ${String(run.id)}\`, or push a new commit.`;
+    return `Jobs in it share a name, or GitHub's list of runs is behind a rerun, so merge can't tell that the failure was cleared. If it still refuses when run again, rerun all of the run once it has finished with \`gh run rerun ${String(run.id)}\`; if that doesn't clear it, push a new commit.`;
   }
   if (checks.some((check) => check.stuck === "buried")) {
     return BURIED;

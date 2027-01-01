@@ -288,6 +288,9 @@ const WORDS = { S: "success", F: "failure", K: "skipped", C: "cancelled" };
 // Three jobs of one name in four attempts. The one that failed was skipped
 // from then on, but the middle one of three equal shares is all successes.
 const TWELVE = "F S S K S S S S K K S S";
+// A matrix of three beside the job that failed. GitHub lists a matrix that is
+// skipped as a whole once, so the second attempt has more than half the rows.
+const MATRIX = "F K K S S S";
 
 // Jobs of one workflow run can share a name, and a check run doesn't say
 // which job or attempt it belongs to. Each run is its attempt number, which
@@ -310,6 +313,17 @@ for (const [what, expected, ...history] of [
     "failed",
     [1, "F S S"],
     [3, TWELVE.replace("F", "S")],
+  ],
+  ["a matrix skipped at first, attempt number right", "failed", [2, MATRIX]],
+  ["a matrix skipped at first, attempt number behind", "failed", [1, MATRIX]],
+  ["a matrix skipped at first, then all pass", "passed", [2, "K F S S S S"]],
+  // Merge can't tell that the skipped one wasn't the job that failed.
+  ["a skip after the failure, then all pass", "failed", [2, "F K S S S S"]],
+  [
+    "a matrix skipped at first, the failure in an earlier run",
+    "failed",
+    [1, "F K"],
+    [2, MATRIX.replace("F", "K")],
   ],
   ["all pass, attempt number behind", "passed", [2, "F S S S S S"]],
   ["uneven, all pass since the failure", "passed", [2, "F S S"]],
