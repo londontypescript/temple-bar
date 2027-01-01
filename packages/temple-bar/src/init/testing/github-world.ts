@@ -123,8 +123,11 @@ function asCall(
   input?: string,
 ): WorldCall | undefined {
   // Setup's reads of who owns a repository name the host straight after the
-  // path, and aren't this world's to answer.
-  if (args[0] !== "api" || args[2] === "--hostname") {
+  // path, and aren't this world's to answer. Its read of the one branch it
+  // records as the default names the host too, and this world answers it.
+  const ownerRead =
+    args[2] === "--hostname" && args[1]?.includes("/git/ref/") !== true;
+  if (args[0] !== "api" || ownerRead) {
     return undefined;
   }
   const method = args.includes("--method")

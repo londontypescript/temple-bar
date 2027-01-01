@@ -53,7 +53,7 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
     [repo + "/rulesets/1"]: {"id":1,"name":"main: pull requests only","target":"branch","enforcement":"active","bypass_actors":[],"rules":${MAIN_RULES}},
     [repo + "/rules/branches/main?per_page=100"]: ${MAIN_RULES},
     [repo + "/rules/branches/main"]: ${MAIN_RULES},
-    [repo + "/git/ref/heads/main"]: {"object":{"sha":sha}},
+    [repo + "/git/ref/heads/main"]: {"ref":"refs/heads/main","object":{"sha":sha}},
     [repo + "/git/trees/" + sha + "?recursive=1"]: {"tree":[{"path":"README.md","type":"blob"}],"truncated":false},
     [repo + "/languages"]: {},
     [repo + "/code-scanning/default-setup"]: {"state":"configured","languages":[]},
@@ -100,7 +100,8 @@ export function createFakeGh(
   return {
     ...env,
     [pathKey]: `${binDir}${path.delimiter}${env[pathKey] ?? ""}`,
-    // Setup also asks real git about origin's HEAD, which the fake can't
+    // Published versions up to 0.4.0, which the upgrade tests run through
+    // this fake, also ask real git about origin's HEAD, which it can't
     // answer. An SSH connection has no time limit of its own, so git may only
     // reach repositories on this machine, and fails at once for any other,
     // even on one with working GitHub credentials.

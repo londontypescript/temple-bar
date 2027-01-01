@@ -146,8 +146,8 @@ for (const fixture of scaffolds) {
       assert.equal(setup.code, 0, describe(setup));
       assert.match(
         setup.stderr,
-        /Couldn't read the default branch from GitHub, so the hooks protect main until `git remote set-head origin --auto` succeeds\./,
-        `${fixture.name}: SSH is blocked and setup reports protection of main`,
+        /^The hooks protect main, the default branch GitHub names, but this clone hasn't fetched it, so they refuse every change to your local main until you run:\n {2}git fetch --no-prune --no-tags --refmap= origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/m,
+        `${fixture.name}: GitHub names main and shows it, and nothing was ever fetched here, so setup records main and says how to fetch it`,
       );
       assertScaffoldSetup(dir, fixture, pnpmVersion);
 

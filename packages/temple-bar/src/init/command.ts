@@ -18,6 +18,10 @@ import {
   wrongHostMessage,
   type GithubOrigin,
 } from "./requirements.ts";
+import {
+  recordDefaultBranch,
+  type DefaultBranchSource,
+} from "./default-branch.ts";
 import { finishCreation } from "./first-push.ts";
 import { licenseNote, offerRepoCreation } from "./github-repo.ts";
 import { parseInitArgs, type InitArgs } from "./init-args.ts";
@@ -41,25 +45,9 @@ import { findProtectedBranch } from "../hooks/protected-branch.ts";
 
 export type { InitDeps } from "./types.ts";
 
-/** The hooks protect origin's default branch, which they read from
- * `refs/remotes/origin/HEAD`. A clone records it, but an origin added by
- * hand or by `gh repo create` doesn't, and without it the hooks protect
- * `main`: a repo whose default is `master` would be left unguarded. Asking
- * GitHub once records it. Not fatal: the message says how to fix it later. */
-async function recordDefaultBranch(
-  ctx: Context,
-  repoRoot: string,
-): Promise<void> {
-  const result = await ctx.git.run(
-    ["remote", "set-head", "origin", "--auto"],
-    repoRoot,
-  );
-  if (result.code !== 0) {
-    ctx.stderr.write(
-      "Couldn't read the default branch from GitHub, so the hooks protect " +
-        "main until `git remote set-head origin --auto` succeeds.\n",
-    );
-  }
+interface ResolvedOrigin {
+  readonly origin: GithubOrigin;
+  readonly defaultBranch: DefaultBranchSource;
 }
 
 /** Carries out the plan for origin: an existing one as it is (making its
@@ -73,7 +61,7 @@ async function resolveOrigin(
   plan: Exclude<RepositoryPlan, { kind: "refused" }>,
   args: InitArgs,
   writeFiles: () => Promise<unknown>,
-): Promise<GithubOrigin | undefined> {
+): Promise<ResolvedOrigin | undefined> {
   if (plan.kind === "wrong-host") {
     ctx.stderr.write(`${wrongHostMessage(plan.url)}\n`);
     return undefined;
@@ -94,7 +82,12 @@ async function resolveOrigin(
         `Pushed this branch to ${plan.origin.owner}/${plan.origin.repo}.\n`,
       );
     }
-    return plan.origin;
+    return {
+      origin: plan.origin,
+      defaultBranch: plan.finish
+        ? { from: "push" }
+        : { from: "plan", name: plan.defaultBranch },
+    };
   }
 
   const outcome = await offerRepoCreation(
@@ -113,7 +106,7 @@ async function resolveOrigin(
     ctx.stdout.write(
       `Created the GitHub repository ${outcome.origin.owner}/${outcome.origin.repo} and pushed.\n`,
     );
-    return outcome.origin;
+    return { origin: outcome.origin, defaultBranch: { from: "push" } };
   }
   // declined and failed both stop init with an explanatory message. Only a
   // first commit setup couldn't make has written anything: setup's files,
@@ -166,15 +159,16 @@ async function runInit(
   const writeFiles = async (): Promise<SetupFilesOutcome> =>
     (written ??= await writeSetupFiles(ctx, repoRoot, targets));
 
-  const origin = await resolveOrigin(ctx, repoRoot, plan, args, writeFiles);
-  if (!origin) {
+  const resolved = await resolveOrigin(ctx, repoRoot, plan, args, writeFiles);
+  if (!resolved) {
     return 1;
   }
+  const { origin, defaultBranch } = resolved;
   const note = await licenseNote(ctx, repoRoot);
   if (note !== undefined) {
     ctx.stdout.write(note);
   }
-  await recordDefaultBranch(ctx, repoRoot);
+  await recordDefaultBranch(ctx, repoRoot, origin, defaultBranch);
 
   let exitCode = 0;
 

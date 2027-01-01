@@ -279,25 +279,6 @@ void test("init: in an empty repo, no changes nothing on GitHub and writes only 
   assert.ok(!world.calls.some((c) => c.startsWith("git commit")));
 });
 
-void test("init: records origin's default branch so the hooks protect it", async () => {
-  const git = createFakeGit(defaultGitScript);
-  const ctx = createFakeContext({
-    git,
-    gh: createFakeGh(defaultGhScript),
-    prompt: createFakePrompt({ interactive: false, answer: "no-terminal" }),
-    fs: createFakeFs({}),
-  });
-  await createInitCommand({
-    installHooks: () => Promise.resolve(unchangedReport),
-  }).run([], ctx);
-  assert.ok(
-    git.calls.some(
-      (call) => call.args.join(" ") === "remote set-head origin --auto",
-    ),
-    "init must record origin/HEAD",
-  );
-});
-
 void test("init: the commit setup's next steps suggest passes the commit-msg hook setup installs", () => {
   assert.equal(isConventionalSubject(SETUP_COMMIT_MESSAGE), true);
 });
