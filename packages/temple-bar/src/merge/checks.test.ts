@@ -140,6 +140,12 @@ void test("the way out of a cancelled run reruns all of it, once it has finished
       [run("gate", "cancelled", 1)],
       `   gate: workflow run "CI" on pull_request, ${LINK}100. Once it finishes, r${rerun}`,
     ],
+    // One job failed before the run was cancelled, so others never finished.
+    [
+      cancelled,
+      [run("gate", "failure", 1)],
+      `   gate: workflow run "CI" on pull_request, ${LINK}100. R${rerun}`,
+    ],
   ] as const) {
     const error = await refusal((world) => {
       world.workflowRuns = [[runs]];
@@ -244,6 +250,28 @@ void test("waits while a newer workflow run hasn't made its check run yet, then 
   assert.equal(code, 0, h.err());
   assert.match(h.out(), /waiting for title\n/);
   assert.match(h.out(), /all 1 checks passed/);
+});
+
+const CHANGING = "GitHub's list of workflow runs, which is still changing";
+
+void test("while GitHub's list of runs keeps changing, merge waits for the next poll, then goes on", async () => {
+  const { code, h } = await merge((world) => {
+    world.workflowRuns = ["changing", "changing", "changing", [FIRST]];
+  });
+  assert.equal(code, 0, h.err());
+  assert.ok(
+    h.out().includes(`waiting for ${CHANGING}\nmerge: all 1 checks passed`),
+  );
+});
+
+void test("a list of runs that never stops changing times out saying so", async () => {
+  const error = await refusal((world) => {
+    world.workflowRuns = ["changing"];
+  });
+  assert.equal(
+    error,
+    `timed out after 0 minutes waiting for checks on ${HEAD}: ${CHANGING}. Run merge again once they finish.\n`,
+  );
 });
 
 void test("a check whose workflow run is never listed times out saying so", async () => {

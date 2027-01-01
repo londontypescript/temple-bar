@@ -96,8 +96,8 @@ function attemptResults(
   }
   const going = rows.find((row) => row.status !== "completed");
   if (run.status === "completed" && going !== undefined) {
-    // The runs are read before the checks, so a new attempt has started
-    // in between. The next read lists the run as going again.
+    // A finished run has no unfinished check, so a new attempt has started
+    // that GitHub's list of runs doesn't show yet.
     return [{ outcome: "rerunning", detail: going.status, run }];
   }
   const jobs = rows.length / run.attempt;

@@ -111,10 +111,12 @@ export interface World {
   dirty: boolean;
   /** Extra worktree entries after the primary one, in porcelain form. */
   worktrees: string;
-  /** Check runs on each read; the last one repeats. */
+  /** Check runs at each moment; the last one repeats. Time moves on by one
+   * when merge sleeps or GitHub refuses a merge, never between two reads. */
   checkRuns: CheckRun[][];
-  /** Workflow runs on each read; the last one repeats. */
-  workflowRuns: WorkflowRun[][];
+  /** Workflow runs at each moment, in step with the check runs. "changing"
+   * is a moment when every read of them lists another new run. */
+  workflowRuns: (WorkflowRun[] | "changing")[];
   statuses: { context: string; state: string }[];
   required: string[];
   alertsForPr: { number: number; rule: string; path: string }[] | "not-set-up";

@@ -56,6 +56,12 @@ function lines(items: readonly object[]): string {
   return items.map((item) => JSON.stringify(item)).join("\n");
 }
 
+/** A list as gh gives it: only its first page unless asked for them all. */
+function pagesAsked(args: readonly string[], rows: readonly object[]) {
+  const pages = listPages(rows);
+  return ok(args.includes("--paginate") ? pages : pages.split("\n")[0]);
+}
+
 export interface Harness {
   readonly ctx: Context;
   readonly git: FakeGit;
@@ -82,8 +88,8 @@ export interface Harness {
 export function harness(world: World): Harness {
   let merged = false;
   let prReads = 0;
-  let checkReads = 0;
-  let workflowRunReads = 0;
+  let moment = 0;
+  let newRuns = 0;
   let mergeRequests = 0;
   let tip = world.localTip;
   let gated = false;
@@ -231,18 +237,16 @@ export function harness(world: World): Harness {
       );
     }
     if (joined.includes("/check-runs")) {
-      const rows = (world.checkRuns[checkReads] ?? world.checkRuns.at(-1))?.map(
-        checkRunRow,
-      );
-      checkReads++;
+      const now = world.checkRuns[moment] ?? world.checkRuns.at(-1) ?? [];
+      const rows = now.map(checkRunRow);
       const all = joined.includes("filter=all");
-      return ok(listPages(all ? (rows ?? []) : latestOnly(rows ?? [])));
+      return pagesAsked(args, all ? rows : latestOnly(rows));
     }
     if (joined.includes("/actions/runs?head_sha=")) {
-      const runs =
-        world.workflowRuns[workflowRunReads] ?? world.workflowRuns.at(-1);
-      workflowRunReads++;
-      return ok(listPages((runs ?? []).map(workflowRunRow)));
+      const now = world.workflowRuns[moment] ?? world.workflowRuns.at(-1) ?? [];
+      const id = 9_000 + newRuns++;
+      const runs = now === "changing" ? [{ id, suite: id }] : now;
+      return pagesAsked(args, runs.map(workflowRunRow));
     }
     if (joined.includes("/status?")) {
       return ok(lines(world.statuses));
@@ -260,6 +264,7 @@ export function harness(world: World): Harness {
     }
     if (joined.startsWith("pr merge")) {
       if (mergeRequests++ < world.mergeRefusals) {
+        moment++;
         return fail("Repository rule violations found");
       }
       merged = true;
@@ -323,6 +328,7 @@ export function harness(world: World): Harness {
     sleep: (ms) => {
       sleeps.push(ms);
       now += ms;
+      moment++;
       return Promise.resolve();
     },
     timing: {

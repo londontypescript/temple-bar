@@ -217,6 +217,19 @@ void test("waits for a new run of another workflow that has no check yet", async
   );
 });
 
+void test("when GitHub refuses while its list of runs is still changing, waits and tries again", async () => {
+  const { code, h, requests } = await mergeAfterEdit([PASSED], (world) => {
+    world.workflowRuns.splice(1, 0, "changing");
+    world.checkRuns.splice(1, 0, []);
+  });
+  assert.equal(code, 0, h.err());
+  assert.match(
+    h.out(),
+    /were running: GitHub's list of workflow runs, which is still changing\. Waiting for them, then trying again/,
+  );
+  assert.equal(requests, 2);
+});
+
 void test("when the new run fails while merge waits for it, refuses naming it", async () => {
   const { code, h, requests } = await mergeAfterEdit([GOING, FAILED]);
   assert.equal(code, 1);

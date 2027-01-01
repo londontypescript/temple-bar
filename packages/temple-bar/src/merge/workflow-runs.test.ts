@@ -178,18 +178,82 @@ function verdictFrom(lists: { runs?: Answers; checks?: Answers }) {
   return { verdict, reads, gh };
 }
 
-void test("reads the workflow runs before the checks, and asks for every attempt's checks", async () => {
+void test("reads the workflow runs before and after the checks, and asks for every attempt's checks", async () => {
   const { verdict, reads, gh } = verdictFrom({});
   assert.equal((await verdict).passed.length, 1);
-  assert.deepEqual(reads, ["runs", "checks", "statuses"]);
+  assert.deepEqual(reads, ["runs", "checks", "runs", "statuses"]);
   assert.ok(gh.calls[1]?.args.some((arg) => arg.includes("filter=all")));
+});
+
+// What can happen between the read of the runs and the read of the checks.
+// Each list of runs is what one read of them gives.
+const AGAIN = ["runs", "checks", "runs", "checks", "runs", "statuses"];
+
+void test("a whole rerun between the two lists can't clear a failure by shifting which attempt a result is in", async () => {
+  // Three jobs share a name. The runs say three attempts, but the checks
+  // hold four: split in three, the middle group would be all successes.
+  const words = { F: "failure", S: "success", K: "skipped" };
+  const rows = "F S S K S S S S K K S S".split(" ").map((letter, i) => ({
+    ...CHECK,
+    id: i + 1,
+    conclusion: words[letter as keyof typeof words],
+  }));
+  const { verdict, reads } = verdictFrom({
+    runs: [3, 4].map((attempt) => listPages([{ ...RUN, attempt }])),
+    checks: [listPages(rows)],
+  });
+  const { failed, passed } = await verdict;
+  assert.deepEqual([failed.length, passed.length], [1, 0]);
+  assert.deepEqual(reads, AGAIN);
+});
+
+void test("a run that starts between the two lists is judged, not taken for a check of no run", async () => {
+  const going = { ...RUN, id: 2, suite: 2, status: GOING, conclusion: null };
+  const { verdict, reads } = verdictFrom({
+    runs: [listPages([RUN]), listPages([RUN, going])],
+    checks: [listPages([CHECK, { ...CHECK, id: 2, suite: 2, name: "new" }])],
+  });
+  assert.deepEqual(
+    (await verdict).pendingRuns.map((run) => run.id),
+    [2],
+  );
+  assert.deepEqual(reads, AGAIN);
+});
+
+void test("a run that finishes, or ends differently, between the two lists has the checks read again", async () => {
+  const going = { ...RUN, status: GOING, conclusion: null };
+  for (const before of [going, { ...RUN, conclusion: "failure" }]) {
+    const runs = [listPages([before]), listPages([RUN])];
+    const { verdict, reads } = verdictFrom({ runs });
+    assert.equal((await verdict).passed.length, 1);
+    assert.deepEqual(reads, AGAIN);
+  }
+  // From one unfinished status to another, nothing to judge has changed.
+  const runs = ["queued", GOING].map((status) =>
+    listPages([{ ...going, status }]),
+  );
+  const { verdict, reads } = verdictFrom({ runs });
+  assert.equal((await verdict).pendingRuns.length, 1);
+  assert.deepEqual(reads, ["runs", "checks", "runs", "statuses"]);
+});
+
+void test("runs that change through three rounds are neither a failure nor a pass", async () => {
+  const { verdict, reads } = verdictFrom({
+    runs: [1, 2, 3, 4].map((attempt) => listPages([{ ...RUN, attempt }])),
+    checks: [listPages([{ ...CHECK, conclusion: "failure" }])],
+  });
+  const { stillChanging, failed, failedRuns, passed } = await verdict;
+  assert.equal(stillChanging, true);
+  assert.deepEqual([failed, failedRuns, passed], [[], [], []]);
+  const round = ["checks", "runs"];
+  assert.deepEqual(reads, ["runs", ...round, ...round, ...round]);
 });
 
 void test("a list whose count disagrees with its items is read whole once more, then refused", async () => {
   const short = listPages([RUN], 2);
   const again = verdictFrom({ runs: [short, listPages([RUN])] });
   assert.equal((await again.verdict).passed.length, 1);
-  assert.deepEqual(again.reads, ["runs", "runs", "checks", "statuses"]);
+  assert.deepEqual(again.reads.slice(0, 3), ["runs", "runs", "checks"]);
 
   await assert.rejects(verdictFrom({ runs: [short] }).verdict, {
     message:
@@ -240,22 +304,24 @@ void test("a read that fails, or an answer that isn't the list asked for, is ref
   }
 });
 
-void test("an item without a field the verdict needs is refused, not dropped", async () => {
+void test("an item without a usable field the verdict needs is refused, not dropped", async () => {
   for (const [list, row, fields] of [
     ["runs", RUN, "id suite workflow event attempt status conclusion"],
     ["checks", CHECK, "id suite app name status conclusion"],
   ] as const) {
     for (const field of fields.split(" ")) {
-      const broken = listPages([{ ...row, [field]: null }]);
-      const id = field === "id" ? "missing" : "1";
-      await assert.rejects(
-        verdictFrom({ [list]: [broken] }).verdict,
-        (error: Error) =>
-          error.message.endsWith(
-            ` on abc: GitHub listed one (id ${id}) without its ${field}. Run merge again.`,
-          ),
-        `${list}: ${field}`,
-      );
+      const isNumber = typeof row[field as keyof typeof row] === "number";
+      for (const value of isNumber ? [null, "1", 0, -1, 1.5] : [null, "", 1]) {
+        const broken = listPages([{ ...row, [field]: value }]);
+        await assert.rejects(
+          verdictFrom({ [list]: [broken] }).verdict,
+          (error: Error) =>
+            / on abc: GitHub listed one \(id [^)]+\) without a valid /.test(
+              error.message,
+            ) && error.message.endsWith(` valid ${field}. Run merge again.`),
+          `${list}: ${field}: ${String(value)}`,
+        );
+      }
     }
   }
   const unnamed = listPages([{ ...RUN, name: null }]);

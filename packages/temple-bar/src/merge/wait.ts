@@ -83,8 +83,13 @@ function withDetail(check: Check): string {
   return `${oneLine(check.name)} (${oneLine(check.detail)})`;
 }
 
-function rerun(run: WorkflowRun, cancelled: boolean): string {
+/** Only a failed run is rerun with `--failed`: in a cancelled one, other
+ * jobs never ran to an end, and they have to run too. */
+function rerun(run: WorkflowRun, checks: readonly Check[]): string {
   const when = run.status === "completed" ? "Run" : "Once it finishes, run";
+  const cancelled =
+    run.conclusion === "cancelled" ||
+    checks.some((check) => check.detail === "cancelled");
   const flag = cancelled ? "" : " --failed";
   return `${when} it again with \`gh run rerun ${String(run.id)}${flag}\`; if GitHub won't, push a new commit.`;
 }
@@ -99,19 +104,15 @@ function wayOutOfChecks(run: WorkflowRun, checks: readonly Check[]): string {
   if (checks.some((check) => check.stuck === "buried")) {
     return BURIED;
   }
-  return rerun(
-    run,
-    checks.some((check) => check.detail === "cancelled"),
-  );
+  return rerun(run, checks);
 }
 
 function wayOutOfRun({ run, buried, hasChecks }: FailedRun): string {
-  const cancelled = run.conclusion === "cancelled";
   if (buried) {
     return BURIED;
   }
-  return hasChecks || cancelled
-    ? rerun(run, cancelled)
+  return hasChecks || run.conclusion === "cancelled"
+    ? rerun(run, [])
     : "It made no check, so it most likely couldn't start, and GitHub won't run it again: push a new commit.";
 }
 
@@ -153,9 +154,15 @@ export function describeFailures(
     : [summary.join("; "), ...runs.map((line) => `   ${line}`)].join("\n");
 }
 
+const STILL_CHANGING =
+  "GitHub's list of workflow runs, which is still changing";
+
 /** What merge waits for, each thing once: a run only when no check it holds
  * up is named. `detailed` adds GitHub's word for where each one is. */
 export function waitingFor(verdict: Verdict, detailed = false): string[] {
+  if (verdict.stillChanging) {
+    return [STILL_CHANGING];
+  }
   const { pending, missing, pendingRuns } = verdict;
   const named = new Set(pending.map((check) => check.run?.id));
   const runs = pendingRuns.filter((run) => !named.has(run.id));
@@ -175,6 +182,9 @@ export function waitingFor(verdict: Verdict, detailed = false): string[] {
  * status, so one waiting for a deployment approval can be recognised, and
  * says when a check waited for a workflow run GitHub never listed. */
 function describeTimeout(commit: Commit, verdict: Verdict): string {
+  if (verdict.stillChanging) {
+    return STILL_CHANGING;
+  }
   const list = [
     ...verdict.pending.map(
       (check) =>
