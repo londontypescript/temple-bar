@@ -105,6 +105,10 @@ void test("coverage scripts: each supported test form reads as the run's own arg
 
 void test("coverage scripts: a typecheck the gate can't list as written is refused", () => {
   for (const script of [
+    // A step before tsc is refused here, though the message says where it
+    // can go: the gate can't tell what the step does to the files.
+    "react-router typegen && tsc",
+    "cd frontend && tsc",
     "vue-tsc --noEmit",
     "svelte-check",
     "tsc --listFiles",
@@ -182,10 +186,10 @@ void test("coverage scripts: a test script that could run fewer files or tests t
   }
 });
 
-void test("coverage scripts: the message names the package, the script as written and the supported forms, as listed", () => {
+void test("coverage scripts: the message names the package, the script as written and the supported forms, as listed, and for typecheck alone which step before tsc can move", () => {
   assert.equal(
     unsupportedFormMessage("typecheck", "apps/web", "vue-tsc --noEmit"),
-    `gate: apps/web's typecheck script isn't a form the gate can list: "vue-tsc --noEmit"\n  ${SUPPORTED_FORMS.typecheck}\n`,
+    `gate: apps/web's typecheck script isn't a form the gate can list: "vue-tsc --noEmit"\n  ${SUPPORTED_FORMS.typecheck}\n  fix: if a separate command only generates files before tsc runs (as react-router typegen does), move it into a "pretypecheck" script, which pnpm runs first; a cd can't move, nor can anything else tsc's own shell needs\n`,
   );
   assert.equal(
     unsupportedFormMessage("test", "the root", 'node run.js --test "a"'),

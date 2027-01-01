@@ -27,6 +27,17 @@ void test("recipes cover exactly the recorded scaffolders and resolve Astro's ve
       ),
       `${data.name}: expected missing scripts match the authentic recording`,
     );
+    // Setup refuses a scaffold that names npm, so the gate never judges it.
+    assert.equal(
+      recipe.typeCheckCoverage === undefined,
+      data.name === "angular",
+      `${data.name}: a type-check coverage expectation`,
+    );
+    assert.equal(
+      recipe.typeCheckCoverage === "unsupported script form",
+      Object.hasOwn(scripts, "typecheck"),
+      `${data.name}: the only typecheck script a scaffold ships is one the gate can't list`,
+    );
     assert.equal(
       recipe.package,
       data.scaffolder,

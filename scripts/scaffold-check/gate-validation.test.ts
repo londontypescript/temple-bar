@@ -2,30 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { check } from "./check.ts";
 import { validateGate } from "./gate-validation.ts";
-import { tempProject, minimalFiles, world } from "./testing.ts";
+import {
+  gateReport as report,
+  judgeGate,
+  MISSING_IN_REPORT as missing,
+  minimalFiles,
+  REPORT_FILES,
+  tempProject,
+  withoutTypeScript,
+  world,
+} from "./testing.ts";
 
-const missing = ["typecheck", "format:check", "test"];
-const report = `gate: the repo has files of its own, but package.json is missing script(s): typecheck, format:check, test
-gate: checks:
-  passed   workspace packages (the root alone: no pnpm-workspace.yaml)
-  missing  typecheck (not in package.json)
-  passed   lint
-  missing  format:check (not in package.json)
-  missing  test (not in package.json)
-  passed   core setup (5 hooks unchanged)
-  passed   gate and title workflows (2 exact copies)
-  passed   file-length cap (all files within cap)
-  passed   AGENTS.md size (159 lines)
-  passed   markdown lint (7 markdown file(s))
-  passed   local links (7 markdown file(s))
-  passed   unused code (knip) (only comment-only unused files)
-  passed   regex shapes in tests (no test files)
-  skipped  branch ruleset (origin is not on GitHub)
-  skipped  judge ruleset (origin is not on GitHub)
-  skipped  code scanning rule (origin is not on GitHub)
-  skipped  gate and title checks rule (origin is not on GitHub)
-gate: failed: typecheck, format:check, test
-`;
 function judge(output = report, code = 2, timedOut = false): string[] {
   const project = tempProject(minimalFiles);
   try {
@@ -33,6 +20,8 @@ function judge(output = report, code = 2, timedOut = false): string[] {
       project.snapshot,
       { code, timedOut, output, stdout: "" },
       missing,
+      "unchecked",
+      REPORT_FILES,
     );
   } finally {
     project.close();
@@ -81,7 +70,7 @@ void test("incomplete, duplicate, unknown and contradictory reports fail closed"
     report.replace("  passed   lint", "  passed   unexpected"),
     report.replace("  passed   lint", "  unknown  lint"),
     report.replace(
-      "gate: failed: typecheck, format:check, test",
+      "gate: failed: typecheck, format:check, test, type-check coverage",
       "gate: passed",
     ),
     report.replace("missing  typecheck", "passed   typecheck"),
@@ -105,6 +94,8 @@ void test("script expectations are fixed fixture data, never learned from the li
         project.snapshot,
         { code: 2, output: report, stdout: "", timedOut: false },
         missing,
+        "unchecked",
+        REPORT_FILES,
       ).some((line) => line.includes("scaffold script expectation changed")),
     );
   } finally {
@@ -117,7 +108,7 @@ void test("a scaffold with all scripts needs real gate success", () => {
     "package.json":
       '{"scripts":{"typecheck":"tsc","lint":"eslint --max-warnings 0","format:check":"prettier","test":"node --test"}}',
   });
-  const complete = report
+  const complete = withoutTypeScript(report)
     .split("\n")
     .slice(1)
     .join("\n")
@@ -132,6 +123,8 @@ void test("a scaffold with all scripts needs real gate success", () => {
         project.snapshot,
         { code: 0, output: complete, stdout: "", timedOut: false },
         [],
+        "no TypeScript files",
+        [],
       ),
       [],
     );
@@ -139,6 +132,8 @@ void test("a scaffold with all scripts needs real gate success", () => {
       validateGate(
         project.snapshot,
         { code: 1, output: complete, stdout: "", timedOut: false },
+        [],
+        "no TypeScript files",
         [],
       ),
       [],
@@ -161,28 +156,10 @@ const refused = report
     "gate: failed: typecheck, lint, format:check, test",
   );
 
-function judgeLint(
-  output: string,
-  code: number,
-  scripts: string,
-  expected: readonly string[] = missing,
-): string[] {
-  const project = tempProject({ "package.json": scripts });
-  try {
-    return validateGate(
-      project.snapshot,
-      { code, timedOut: false, output, stdout: "" },
-      expected,
-    );
-  } finally {
-    project.close();
-  }
-}
-
 const ESLINT_ONLY = '{"scripts":{"lint":"eslint ."}}';
 
 void test("a scaffold lint script without its tool's flag expects the gate's lint finding, not a pass", () => {
-  assert.deepEqual(judgeLint(refused, 2, ESLINT_ONLY), []);
+  assert.deepEqual(judgeGate(refused, 2, ESLINT_ONLY), []);
   for (const [changed, finding] of [
     [report, "expected the lint finding"],
     [refused.replace(LINT_MESSAGE, ""), "expected the lint message"],
@@ -199,13 +176,13 @@ void test("a scaffold lint script without its tool's flag expects the gate's lin
     ],
   ] as const) {
     assert.ok(
-      judgeLint(changed, 2, ESLINT_ONLY).some((line) => line.includes(finding)),
+      judgeGate(changed, 2, ESLINT_ONLY).some((line) => line.includes(finding)),
       finding,
     );
   }
   // With the flag, the same scaffold needs the lint check to pass.
   assert.ok(
-    judgeLint(
+    judgeGate(
       refused,
       2,
       '{"scripts":{"lint":"eslint . --max-warnings 0"}}',
@@ -216,7 +193,7 @@ void test("a scaffold lint script without its tool's flag expects the gate's lin
 void test("a scaffold with every script but an unflagged lint expects exit 1 and lint alone failed", () => {
   const scripts =
     '{"scripts":{"typecheck":"tsc","lint":"oxlint","format:check":"prettier","test":"node --test"}}';
-  const complete = refused
+  const complete = withoutTypeScript(refused)
     .replace(LINT_MESSAGE, "")
     .replace(
       "gate: checks:",
@@ -233,9 +210,12 @@ void test("a scaffold with every script but an unflagged lint expects exit 1 and
       "gate: failed: typecheck, lint, format:check, test",
       "gate: failed: lint",
     );
-  assert.deepEqual(judgeLint(complete, 1, scripts, []), []);
+  assert.deepEqual(
+    judgeGate(complete, 1, scripts, [], "no TypeScript files"),
+    [],
+  );
   assert.ok(
-    judgeLint(complete, 0, scripts, []).some((line) =>
+    judgeGate(complete, 0, scripts, [], "no TypeScript files").some((line) =>
       line.includes("unexpected exit 0"),
     ),
   );

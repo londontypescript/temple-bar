@@ -1,6 +1,16 @@
+/** What the gate should say of a new scaffold's TypeScript files:
+ * - unchecked: it has some, and no `typecheck` script to check them;
+ * - no TypeScript files: there is nothing to check;
+ * - unsupported script form: its `typecheck` script runs something the gate
+ *   can't list, so the gate refuses it rather than guess. */
+export type TypeCheckCoverage =
+  "unchecked" | "no TypeScript files" | "unsupported script form";
+
 export interface Recipe {
   readonly package: string;
   readonly missingScripts: readonly string[];
+  /** Absent for a scaffold that setup refuses, which never reaches the gate. */
+  readonly typeCheckCoverage?: TypeCheckCoverage;
   readonly args: readonly string[];
   readonly project: string;
   readonly exportName: string;
@@ -13,6 +23,7 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   vite: {
     package: "create-vite",
     missingScripts: ["typecheck", "format:check", "test"],
+    typeCheckCoverage: "unchecked",
     args: [
       "create",
       `vite@${VERSION}`,
@@ -27,6 +38,7 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   next: {
     package: "create-next-app",
     missingScripts: ["typecheck", "format:check", "test"],
+    typeCheckCoverage: "unchecked",
     args: [
       "create",
       `next-app@${VERSION}`,
@@ -42,6 +54,8 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   astro: {
     package: "create-astro",
     missingScripts: ["typecheck", "lint", "format:check", "test"],
+    // Its one page is an .astro file and its config is .mjs.
+    typeCheckCoverage: "no TypeScript files",
     args: [
       "create",
       `astro@${VERSION}`,
@@ -58,6 +72,7 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   sveltekit: {
     package: "sv",
     missingScripts: ["typecheck", "lint", "format:check", "test"],
+    typeCheckCoverage: "unchecked",
     args: [
       "dlx",
       `sv@${VERSION}`,
@@ -76,6 +91,8 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   "react-router": {
     package: "create-react-router",
     missingScripts: ["lint", "format:check", "test"],
+    // `react-router typegen && tsc`: the gate can't list the step before tsc.
+    typeCheckCoverage: "unsupported script form",
     args: [
       "create",
       `react-router@${VERSION}`,
@@ -90,6 +107,7 @@ export const recipes: Readonly<Record<string, Recipe>> = {
   nuxt: {
     package: "create-nuxt",
     missingScripts: ["typecheck", "lint", "format:check", "test"],
+    typeCheckCoverage: "unchecked",
     args: [
       "create",
       `nuxt@${VERSION}`,

@@ -330,6 +330,13 @@ export const SUPPORTED_FORMS = {
   ].join(", ")}; ${SHELL_RULE}`,
 } as const;
 
+/** Said only of typecheck scripts, and worded as a condition: many refused
+ * scripts have no such command, and for them there is nothing to move. Each
+ * script gets a shell of its own, so a `cd` or a variable set in
+ * `pretypecheck` is gone by the time tsc starts, and tsc would check some
+ * other project. */
+const PRETYPECHECK_FIX = `if a separate command only generates files before tsc runs (as react-router typegen does), move it into a "pretypecheck" script, which pnpm runs first; a cd can't move, nor can anything else tsc's own shell needs`;
+
 /** The failure for a script whose form the gate can't list. `where` is
  * "the root" or a package's folder. */
 export function unsupportedFormMessage(
@@ -337,5 +344,7 @@ export function unsupportedFormMessage(
   where: string,
   command: string,
 ): string {
-  return `gate: ${where}'s ${script} script isn't a form the gate can list: ${JSON.stringify(command)}\n  ${SUPPORTED_FORMS[script]}\n`;
+  return `gate: ${where}'s ${script} script isn't a form the gate can list: ${JSON.stringify(command)}\n  ${SUPPORTED_FORMS[script]}\n${
+    script === "typecheck" ? `  fix: ${PRETYPECHECK_FIX}\n` : ""
+  }`;
 }

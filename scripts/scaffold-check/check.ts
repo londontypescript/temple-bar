@@ -189,6 +189,7 @@ export async function check(options: CheckOptions): Promise<CheckResult> {
           resources,
           pnpmVersion,
           recipe.missingScripts,
+          recipe.typeCheckCoverage,
           options.signal,
         );
         details.push(
