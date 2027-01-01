@@ -38,8 +38,11 @@ AGENTS.md; this file is about the code.
 
 The gate fails a \`lint\` script that runs ESLint, oxlint or Biome without its
 deny-warnings flag (\`--max-warnings 0\`, \`--deny-warnings\`,
-\`--error-on-warnings\`); any other linter or language (clippy, go vet, turbo,
-nx) is this project's own to make fail on warnings.
+\`--error-on-warnings\`). It also fails one that hands off to a workspace run or
+task runner it can't follow (\`pnpm -r\`, \`pnpm --filter\`, turbo, nx): call the
+linter directly in each package instead. Any other linter or language (clippy,
+go vet), or a wrapper such as \`node scripts/lint.mjs\`, is this project's own to
+make fail on warnings.
 
 The gate fails a test file (\`.test\` and \`.spec\` files, and anything under
 \`__tests__/\`, \`testing/\` or \`e2e/\`) that deletes markup tags with a regular

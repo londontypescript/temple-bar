@@ -218,6 +218,23 @@ void test("gate: a lint script the gate can't read fails, and its own failure is
   assert.match(text, /^ {2}failed {3}lint \(lets warnings pass; exit 1\)$/m);
 });
 
+void test("gate: a lint script that hands off still fails when it exits 0, and the row and message say only that warnings may pass", async () => {
+  const { run, proc, stderr } = project(["package.json", "src/index.ts"], {
+    ...ALL_SCRIPTS,
+    lint: "turbo run lint",
+  });
+
+  assert.equal(await run(), 1);
+  assert.deepEqual(ran(proc), ["typecheck", "lint", "format:check", "test"]);
+  const text = stderr.lines.join("");
+  assert.match(
+    messageBeforeReport(stderr),
+    /^gate: package\.json has a "lint" script that may let warnings pass: the gate can't follow it\n {2}"turbo run lint" in "lint" hands off to turbo, /m,
+  );
+  assert.match(text, /^ {2}failed {3}lint \(may let warnings pass\)$/m);
+  assert.match(text, /^gate: failed: lint$/m);
+});
+
 void test("gate: a lint script that lets warnings pass doesn't hide a missing script, which still exits 2", async () => {
   const { run, stderr } = project(["package.json", "src/index.ts"], {
     lint: "biome check .",

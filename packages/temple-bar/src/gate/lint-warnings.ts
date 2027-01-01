@@ -8,12 +8,17 @@
 // anything outside it that names one of the three tools is refused as
 // unreadable rather than guessed at. See
 // docs/adr/0015-every-package-checked-and-guarded.md.
+//
+// A script that hands off to a pnpm workspace run, turbo or nx is refused
+// too: what then runs is in other packages, where the gate doesn't follow.
 
 import {
   ASSIGNMENT,
+  handOffs,
   referenced,
   scriptText,
   splitWords,
+  type HandOff,
   type Scripts,
   type Word,
 } from "./lint-script.ts";
@@ -50,7 +55,9 @@ export type LintFinding =
       readonly kind: "too-deep";
       readonly tool: LintTool;
       readonly chain: readonly string[];
-    };
+    }
+  /** A command hands the linting to something the gate can't follow. */
+  | ({ readonly kind: "hand-off" } & HandOff);
 
 /** One command of the script, and the script it came from. */
 interface Piece {
@@ -240,8 +247,9 @@ function commandFinding(
 
 /**
  * What lets warnings pass in the package's `lint` script (`name`), given
- * its scripts: empty when nothing does, or when the script calls none of
- * ESLint, oxlint and Biome.
+ * its scripts, or what hides whether it does: empty when nothing does, or
+ * when the script calls none of ESLint, oxlint and Biome and hands off to
+ * nothing the gate can't follow.
  */
 export function lintScriptFindings(
   scripts: Scripts,
@@ -250,6 +258,11 @@ export function lintScriptFindings(
   const text = scriptText(scripts, name);
   if (text === undefined) {
     return [];
+  }
+  // Before the tools are looked for: a hand-off usually names none of them.
+  const unfollowed = handOffs(scripts, name);
+  if (unfollowed.length > 0) {
+    return unfollowed.map((handOff) => ({ kind: "hand-off", ...handOff }));
   }
   const pieces = expand(scripts, name, text);
   // The script's own commands that run another script were read in place
