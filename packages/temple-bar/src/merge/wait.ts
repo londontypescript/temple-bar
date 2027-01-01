@@ -4,10 +4,9 @@
 // pauses from the injected sleep, so tests run them instantly.
 
 import type { Context } from "../context.ts";
+import { readChecks, type Check } from "./commit-checks.ts";
 import {
-  readChecks,
   readPullRequest,
-  type Check,
   type PullRequest,
   type Repository,
 } from "./github.ts";

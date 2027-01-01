@@ -5,14 +5,13 @@
 
 import type { Context } from "../context.ts";
 import { checkPullRequestSize, formatSizeReport } from "../pr/size.ts";
+import { readChecks, type Check } from "./commit-checks.ts";
 import {
   describeAlerts,
   describeGhFailure,
-  readChecks,
   readOpenAlerts,
   readRequiredChecks,
   squashMerge,
-  type Check,
   type PullRequest,
   type Repository,
 } from "./github.ts";
