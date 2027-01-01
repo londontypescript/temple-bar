@@ -180,6 +180,19 @@ void test("waits for a run with no jobs yet, past the wait for a first check", a
   );
 });
 
+void test("a run that is going holds off the no-CI refusal even when a newer one has replaced it", async () => {
+  const replaced = [
+    { ...FIRST, status: "queued" },
+    { id: 200, suite: 2, conclusion: "skipped" },
+  ];
+  const { code, h } = await merge((world) => {
+    world.workflowRuns = [replaced, replaced, replaced, replaced, [FIRST]];
+    world.checkRuns = [[], [], [], [], [run("gate", "success", 1)]];
+  });
+  assert.equal(code, 0, h.err());
+  assert.match(h.out(), /waiting for checks to start\nmerge: all 1 checks/);
+});
+
 void test("a run that never finishes times out, named with its event, status and link", async () => {
   // A run waiting for a deployment approval, beside a green check.
   const error = await refusal((world) => {
