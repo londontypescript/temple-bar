@@ -17,9 +17,9 @@ import {
   type GithubWorld,
   type WorldAnalysis,
   type WorldHooks,
-  type WorldRuleset,
   type WorldRun,
 } from "./github-world.ts";
+import type { WorldRuleset } from "./rulesets-world.ts";
 
 export const MAIN_ID = 42;
 export const JUDGE_ID = 7;

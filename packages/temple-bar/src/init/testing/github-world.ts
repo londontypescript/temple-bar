@@ -11,17 +11,12 @@
 import type { GhResult } from "../../seams/gh.ts";
 import type { FakeGh } from "../../testing/fakes.ts";
 import type { RulesetRule } from "../github-ruleset.ts";
-
-export interface WorldRuleset {
-  id: number;
-  name: string;
-  target: string;
-  enforcement: string;
-  /** Left out of a read when undefined: GitHub shows it only to admins. */
-  bypass_actors?: unknown[] | undefined;
-  conditions: object;
-  rules: RulesetRule[];
-}
+import {
+  effectiveRules,
+  full,
+  summary,
+  type WorldRuleset,
+} from "./rulesets-world.ts";
 
 export interface WorldRun {
   status: string;
@@ -135,41 +130,6 @@ function asCall(
   }
   const [path = "", query = ""] = target.split("?");
   return { method, path, query, input: parsed(input) };
-}
-
-function summary(ruleset: WorldRuleset) {
-  return {
-    id: ruleset.id,
-    name: ruleset.name,
-    target: ruleset.target,
-    enforcement: ruleset.enforcement,
-  };
-}
-
-function full(ruleset: WorldRuleset) {
-  const { bypass_actors: bypass, ...rest } = ruleset;
-  return bypass === undefined ? rest : { ...rest, bypass_actors: bypass };
-}
-
-/** The rules GitHub enforces: every active branch ruleset's, then the
- * organisation's. */
-function effectiveRules(world: GithubWorld): unknown[] {
-  return [
-    ...world.rulesets
-      .filter(
-        (ruleset) =>
-          ruleset.enforcement === "active" && ruleset.target === "branch",
-      )
-      .flatMap((ruleset) =>
-        ruleset.rules.map((rule) => ({
-          ...rule,
-          ruleset_source_type: "Repository",
-          ruleset_source: "acme/widgets",
-          ruleset_id: ruleset.id,
-        })),
-      ),
-    ...world.orgRules.map((rule) => ({ ...rule, ruleset_id: 900 })),
-  ];
 }
 
 function tree(world: GithubWorld) {
