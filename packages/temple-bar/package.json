@@ -45,7 +45,14 @@
   "dependencies": {
     "@eslint-community/regexpp": "4.12.2",
     "knip": "6.48.0",
-    "markdownlint": "0.41.1",
+    "micromark": "4.0.2",
+    "micromark-core-commonmark": "2.0.3",
+    "micromark-extension-gfm-autolink-literal": "2.1.0",
+    "micromark-extension-gfm-footnote": "2.1.0",
+    "micromark-extension-gfm-table": "2.1.1",
     "oxc-parser": "0.156.0"
+  },
+  "devDependencies": {
+    "micromark-util-types": "2.0.2"
   }
 }

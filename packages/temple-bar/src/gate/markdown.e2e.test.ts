@@ -1,4 +1,4 @@
-// The markdown checks with the real markdownlint and real repos, run
+// The markdown checks with the real parser and real repos, run
 // through the whole gate: a lint error or a broken local link fails it,
 // and the fixed file passes.
 

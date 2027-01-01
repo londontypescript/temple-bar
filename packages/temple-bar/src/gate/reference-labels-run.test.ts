@@ -5,8 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createFakeContext, createFakeWriter } from "../testing/fakes.ts";
-import { MARKDOWN_INTEGRITY_CONFIG } from "./markdown.ts";
-import { runMarkdownlint } from "./markdownlint-run.ts";
+import { runReferenceLabels } from "./reference-labels-run.ts";
 
 async function lintDocument(
   content: string,
@@ -19,10 +18,9 @@ async function lintDocument(
     for (const [name, text] of Object.entries(files)) {
       writeFileSync(path.join(dir, name), text);
     }
-    const code = await runMarkdownlint(
+    const code = await runReferenceLabels(
       createFakeContext({ cwd: dir, stderr }),
       ["README.md"],
-      MARKDOWN_INTEGRITY_CONFIG,
     );
     return { code, stderr: stderr.lines.join("") };
   } finally {
@@ -90,13 +88,12 @@ void test("literal code, comments and escaped explicit reference examples pass",
 
 void test("a missing document is a tooling failure, never a clean result", async () => {
   const stderr = createFakeWriter();
-  const code = await runMarkdownlint(
+  const code = await runReferenceLabels(
     createFakeContext({ cwd: "/missing-repository", stderr }),
     ["README.md"],
-    MARKDOWN_INTEGRITY_CONFIG,
   );
   assert.equal(code, 2);
-  assert.match(stderr.lines.join(""), /markdownlint could not run/);
+  assert.match(stderr.lines.join(""), /Markdown label check could not run/);
 });
 
 void test("resolved Unicode, container and nested references pass while multiline undefined images fail", async () => {

@@ -1,8 +1,8 @@
 // The coverage check on a real repo, through the whole gate, with the real
 // git, pnpm and tsc (linked from this repo, see typescript-link.ts) and
 // Node's test runner: primrose-hill's two gaps, recreated, each fail with
-// the check's own message, and the fixed project passes. knip and
-// markdownlint are stand-ins: their own tests run them for real.
+// the check's own message, and the fixed project passes. knip and the
+// Markdown label check are stand-ins: their own tests run them for real.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

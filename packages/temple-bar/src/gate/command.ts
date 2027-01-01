@@ -178,7 +178,7 @@ export function createGateCommand(
       "against the file-length cap (maxFileLines in temple-bar.config.json).",
       "Also checks AGENTS.md stays within 200 lines and 32 KiB (skipped when",
       "there is no AGENTS.md). Checks explicit full/collapsed Markdown",
-      "reference labels with markdownlint, and actual local links and images",
+      "reference labels, and actual local links and images",
       "including supported HTML references against files git lists.",
       "These integrity checks ignore Markdown style settings and lint-disable",
       "directives. Style belongs to project scripts; inline code paths are",

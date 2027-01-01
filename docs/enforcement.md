@@ -85,9 +85,10 @@ request after its last merge.
 | Incident asked about, filed as an issue                                | nothing yet; capturing incident proposals is not in a milestone                                                                                                                                                                 | **Prose only**                      |
 | Incident issues labelled, whoever files them                           | `incident-label.yml` labels an `incident:` title                                                                                                                                                                                | **Detected** after                  |
 
-Markdown integrity in the gate, from 0.0.10, uses markdownlint's
-public structural tokens for actual local links/images and undefined explicit
-full/collapsed reference labels. Comments, code and HTML raw-text examples do
+Markdown integrity in the gate, from 0.0.10, covers actual local links/images
+and undefined explicit full/collapsed reference labels. From 0.4.1 it reads
+documents with micromark and its GitHub autolink, footnote and table
+extensions; maths (`$`) and directives (`:::`) are ordinary text. Comments, code and HTML raw-text examples do
 not create references; balanced destinations are preserved. The fixed set
 reads no project style configuration and cannot be disabled by generic lint
 directives. Inline-code path mentions are not existence assertions. Packed

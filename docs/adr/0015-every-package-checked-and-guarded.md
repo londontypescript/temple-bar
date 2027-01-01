@@ -234,7 +234,7 @@ already refuses the look-alikes: another case, a space, a third segment.
 A catalog entry reaches a package only through a `catalog:` reference in a
 manifest's own dependency fields: the project's dependencies, never guarded
 (decision 63), not temple-bar's, resolved from its own manifest (knip,
-markdownlint and what they need). Two things can map the catalog onto
+micromark and what they need). Two things can map the catalog onto
 those, and the exception is off when the head holds either:
 
 - **An override that reads the catalog.** pnpm 10.34.5 resolves `catalog:`

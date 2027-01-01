@@ -1,5 +1,5 @@
-// The gate's two markdown checks: markdown lint (markdownlint) and the
-// built-in local link check (links.ts). Both read the markdown files git
+// The gate's two markdown checks: undefined reference labels ("markdown lint")
+// and the local link check (links.ts). Both read the markdown files git
 // lists, the same file set as every other check, so built output, vendored
 // packages and nested worktrees are never linted.
 
@@ -14,14 +14,6 @@ import type { CheckOutcome } from "./report.ts";
 import type { GateTools } from "./tools.ts";
 
 export const MARKDOWN_LINT_CHECK = "markdown lint";
-
-/** Only explicit undefined reference labels are universally invalid. Style
- * belongs to project scripts; configuration and lint directives cannot
- * suppress this fixed integrity rule. */
-export const MARKDOWN_INTEGRITY_CONFIG: Readonly<Record<string, unknown>> = {
-  default: false,
-  "temple-bar-reference-labels": true,
-};
 
 function markdownFiles(listed: readonly string[]): string[] {
   return listed.filter((file) => isMarkdownPath(file) && !file.endsWith("/"));
@@ -40,7 +32,7 @@ export async function runMarkdownLint(
       detail: "no markdown files",
     };
   }
-  const code = await tools.markdownlint(ctx, files, MARKDOWN_INTEGRITY_CONFIG);
+  const code = await tools.referenceLabels(ctx, files);
   if (code === 0) {
     return {
       name: MARKDOWN_LINT_CHECK,
