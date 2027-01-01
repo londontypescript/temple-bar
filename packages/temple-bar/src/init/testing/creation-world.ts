@@ -52,11 +52,21 @@ export interface World {
   /** Whether GitHub lists a branch in origin's repository: false once
    * `gh repo create` made it, true again after a push. */
   remoteHasBranches: boolean;
+  /** The default branch GitHub names, which it does even for a repository
+   * with no branches. */
+  defaultBranch: string;
+  /** Branches GitHub says it can't find, though others are there. */
+  unlisted: string[];
+  /** What `refs/remotes/origin/HEAD` points at here, if anything. */
+  originHead: string | undefined;
+  /** The branches this clone has a remote-tracking ref for. */
+  tracking: string[];
   /** Every call, as `git <args>` or `gh <args>`. */
   readonly calls: string[];
 }
 
 const OK: GitResult = { code: 0, stdout: "", stderr: "" };
+const TRACKING = "refs/remotes/origin/";
 
 export function newWorld(overrides: Partial<World> = {}): World {
   return {
@@ -83,6 +93,10 @@ export function newWorld(overrides: Partial<World> = {}): World {
     pushAnswer: OK,
     remote: { type: "Organization", visibility: "public", private: false },
     remoteHasBranches: true,
+    defaultBranch: "main",
+    unlisted: [],
+    originHead: undefined,
+    tracking: [],
     calls: [],
     ...overrides,
   };
@@ -116,8 +130,24 @@ function gitAnswer(
 ): GitResult {
   const [first, second] = args;
   const ref = `refs/heads/${world.branch}`;
+  const last = args.at(-1) ?? "";
+  if (first === "symbolic-ref" && last.startsWith(TRACKING)) {
+    if (second !== "--quiet") {
+      world.originHead = last;
+      return OK;
+    }
+    return last === `${TRACKING}HEAD` && world.originHead !== undefined
+      ? answer(`${world.originHead}\n`)
+      : answer("", 1);
+  }
   if (first === "symbolic-ref") {
     return world.detached ? answer("", 1) : answer(`${ref}\n`);
+  }
+  if (first === "rev-parse" && last.startsWith(TRACKING)) {
+    return answer(
+      "",
+      world.tracking.includes(last.slice(TRACKING.length)) ? 0 : 1,
+    );
   }
   if (first === "rev-parse" && second === "--verify") {
     return answer("", world.commit === undefined ? 1 : 0);
@@ -163,6 +193,7 @@ function gitAnswer(
   if (args.includes("push")) {
     if (world.pushAnswer.code === 0) {
       world.remoteHasBranches = true;
+      world.tracking.push(world.branch);
     }
     return world.pushAnswer;
   }
@@ -178,6 +209,12 @@ function ghAnswer(
     code: 0,
     stdout,
     stderr: "",
+    notFound: false,
+  });
+  const refused = (stderr: string): GhResult => ({
+    code: 1,
+    stdout: "",
+    stderr,
     notFound: false,
   });
   if (args[0] === "repo" && args[1] === "create") {
@@ -203,23 +240,31 @@ function ghAnswer(
           owner: { login: owner, type: world.remote.type },
           visibility: world.remote.visibility,
           private: world.remote.private,
+          default_branch: world.defaultBranch,
         }),
       );
     }
     if (path.endsWith("/branches?per_page=1")) {
       return ok(world.remoteHasBranches ? '[{"name":"main"}]' : "[]");
     }
+    const branch = /^repos\/[^/]+\/[^/]+\/git\/ref\/heads\/([^/]+)$/.exec(
+      path,
+    )?.[1];
+    if (branch !== undefined) {
+      const name = decodeURIComponent(branch);
+      if (!world.remoteHasBranches) {
+        return refused("gh: Git Repository is empty. (HTTP 409)");
+      }
+      return world.unlisted.includes(name)
+        ? refused("gh: Not Found (HTTP 404)")
+        : ok(JSON.stringify({ ref: `refs/heads/${name}` }));
+    }
   }
   const account = /^users\/(.+)$/.exec(args[1] ?? "")?.[1];
   if (args[0] === "api" && account !== undefined) {
     const type = world.accounts[account];
     return type === undefined
-      ? {
-          code: 1,
-          stdout: "",
-          stderr: "gh: Not Found (HTTP 404)",
-          notFound: false,
-        }
+      ? refused("gh: Not Found (HTTP 404)")
       : ok(JSON.stringify({ login: account, type }));
   }
   return fallback(args);

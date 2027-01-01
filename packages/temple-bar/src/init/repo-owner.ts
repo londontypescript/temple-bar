@@ -40,7 +40,7 @@ const OK: RequirementResult = { ok: true, value: undefined };
 
 /** A `gh api` read, always of github.com: `--hostname` keeps gh from
  * answering from another host it is signed in to. */
-async function readJson(
+export async function readJson(
   ctx: Context,
   repoRoot: string,
   path: string,
@@ -67,13 +67,14 @@ function firstLine(text: string): string {
 }
 
 /** `origin` already exists: the repository must be public and owned by an
- * organisation. `owner` is the user's `--owner`, which must agree. */
+ * organisation. `owner` is the user's `--owner`, which must agree. Its value
+ * is the default branch as GitHub's answer held it, whatever that is. */
 async function checkExistingRepository(
   ctx: Context,
   repoRoot: string,
   origin: GithubOrigin,
   owner: string | undefined,
-): Promise<RequirementResult> {
+): Promise<RequirementResult<unknown>> {
   const full = `${origin.owner}/${origin.repo}`;
   if (
     owner !== undefined &&
@@ -108,7 +109,7 @@ async function checkExistingRepository(
   const visibility = field(repo.value, "visibility");
   const isPrivate = field(repo.value, "private");
   if (visibility === "public" && isPrivate === false) {
-    return OK;
+    return { ok: true, value: field(repo.value, "default_branch") };
   }
   if (
     visibility === "private" ||
@@ -217,6 +218,9 @@ export type RepositoryPlan =
       readonly kind: "existing";
       readonly origin: GithubOrigin;
       readonly finish: boolean;
+      /** The default branch as GitHub's answer held it, unchecked: recording
+       * it is optional, so a missing or odd value never refuses setup. */
+      readonly defaultBranch: unknown;
     }
   /** No origin: offer to create it, owned by `--owner` once named. */
   | { readonly kind: "create" };
@@ -265,13 +269,17 @@ export async function planRepository(
   if (!repo.ok) {
     return refused(repo.message);
   }
+  const existing = (finish: boolean): RepositoryPlan => ({
+    kind: "existing",
+    origin: origin.origin,
+    finish,
+    defaultBranch: repo.value,
+  });
   // Only the run that may make the first push asks: without the flag,
   // nothing changes from before.
   if (!args.createRepo) {
-    return { kind: "existing", origin: origin.origin, finish: false };
+    return existing(false);
   }
   const empty = await hasNoBranches(ctx, repoRoot, origin.origin);
-  return empty.ok
-    ? { kind: "existing", origin: origin.origin, finish: empty.value }
-    : refused(empty.message);
+  return empty.ok ? existing(empty.value) : refused(empty.message);
 }

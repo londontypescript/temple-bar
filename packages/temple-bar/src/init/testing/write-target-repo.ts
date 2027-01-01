@@ -1,5 +1,5 @@
-// Real disk and index, with only GitHub and the remote default-branch lookup
-// faked. The outside target is outside the test repo, inside its temp folder.
+// Real disk, index and git, with only GitHub faked. The outside target is
+// outside the test repo, inside its temp folder.
 
 import { execFileSync } from "node:child_process";
 import {
@@ -14,7 +14,6 @@ import path from "node:path";
 
 import { createRealContext } from "../../context.ts";
 import { installHooks } from "../../hooks/install.ts";
-import { createGitSeam } from "../../seams/git.ts";
 import { createFakeGh, createFakeWriter } from "../../testing/fakes.ts";
 import { initTestRepo } from "../../testing/git-repo.ts";
 import { createInitCommand } from "../command.ts";
@@ -46,7 +45,6 @@ function buildTargetRepo(base: string) {
       stdio: ["pipe", "pipe", "pipe"],
     });
   git(["remote", "add", "origin", "git@github.com:acme/widgets.git"]);
-  const realGit = createGitSeam();
   const stdout = createFakeWriter();
   const stderr = createFakeWriter();
   const ctx = {
@@ -56,16 +54,6 @@ function buildTargetRepo(base: string) {
     stderr,
     env: { ...process.env, npm_config_user_agent: PNPM_USER_AGENT },
     gh: createFakeGh(defaultGhScript),
-    git: {
-      run: (args: readonly string[], cwd: string) =>
-        args[0] === "remote" && args[1] === "set-head"
-          ? Promise.resolve({
-              code: 1,
-              stdout: "",
-              stderr: "remote lookup disabled in test",
-            })
-          : realGit.run(args, cwd),
-    },
   };
   return {
     base,

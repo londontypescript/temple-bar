@@ -92,6 +92,15 @@ function realContext(): Context {
   };
 }
 
+/** The remote-tracking ref origin/HEAD names, which the hooks read. */
+function originHead(dir: string): string {
+  return execFileSync(
+    "git",
+    ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    { cwd: dir, encoding: "utf8" },
+  ).trim();
+}
+
 function gitConfig(dir: string, key: string): string {
   return execFileSync("git", ["config", "--local", "--get", key], {
     cwd: dir,
@@ -149,6 +158,13 @@ void test("integration: init sets up a real repo (AGENTS.md, scripts, real hooks
     // Unset, so git runs the hooks from the folder every worktree shares.
     assert.throws(() => gitConfig(dir, "core.hooksPath"));
     assert.equal(gitConfig(dir, "pull.ff"), "only");
+    // GitHub's default branch is recorded, and never having been fetched
+    // here, comes with the command that fetches it.
+    assert.equal(originHead(dir), "refs/remotes/origin/main");
+    assert.match(
+      stderr.lines.join(""),
+      /^The hooks protect main, the default branch GitHub names, but this clone hasn't fetched it/,
+    );
 
     const secondStdout = createFakeWriter();
     const secondCode = await command.run([], { ...ctx, stdout: secondStdout });
@@ -250,6 +266,7 @@ void test("integration: an empty repo, yes: first commit has setup's files and n
       encoding: "utf8",
     }).trim();
     assert.equal(pushed, `refs/heads/main ${head}\n`);
+    assert.equal(originHead(dir), "refs/remotes/origin/main");
     const tracked = execFileSync("git", ["ls-files"], {
       cwd: dir,
       encoding: "utf8",

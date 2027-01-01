@@ -63,18 +63,34 @@ export function defaultGitScript(args: readonly string[]): GitResult {
   if (args[0] === "remote") {
     return { code: 0, stdout: "git@github.com:acme/widgets.git\n", stderr: "" };
   }
+  // A clone of it: origin/HEAD names main, and no branch's own ref is
+  // symbolic.
+  if (args[0] === "symbolic-ref" && args[1] === "--quiet") {
+    if (args[2] === "refs/remotes/origin/HEAD") {
+      return { code: 0, stdout: "refs/remotes/origin/main\n", stderr: "" };
+    }
+    if (args[2]?.startsWith("refs/remotes/") === true) {
+      return { code: 1, stdout: "", stderr: "" };
+    }
+  }
   return { code: 0, stdout: "", stderr: "" };
 }
 
-/** GitHub's answer for an organisation's public repository. */
-export const ACME_WIDGETS = JSON.stringify({
-  owner: { login: "acme", type: "Organization" },
-  visibility: "public",
-  private: false,
-});
+/** GitHub's answer for an organisation's public repository whose default
+ * branch is the one given. */
+export function acmeWidgets(defaultBranch: string): string {
+  return JSON.stringify({
+    owner: { login: "acme", type: "Organization" },
+    visibility: "public",
+    private: false,
+    default_branch: defaultBranch,
+  });
+}
 
-/** Setup's reads of who owns a repository or account always name the host
- * github.com, which the other `gh api` reads don't. */
+export const ACME_WIDGETS = acmeWidgets("main");
+
+/** Setup's reads of who owns a repository or account name the host
+ * github.com, which its reads of GitHub's protection don't. */
 export function isOwnerCheck(args: readonly string[], path: string): boolean {
   return args[0] === "api" && args[1] === path && args[2] === "--hostname";
 }
