@@ -63,10 +63,14 @@ four scripts; found in the scaffolder trials.
 download (a pinned version and SHA-256 per operating system, cached); not
 built yet, planned for 0.5.0
 ([#49](https://github.com/londontypescript/temple-bar/issues/49)). npm tools
-(markdownlint's library, knip) are package dependencies, pinned by the
-lockfile. The library rather than the markdownlint-cli2 command: the gate
-already lists the files, and the command's file matching brought in a
-dependency with an unpatched flaw (Dependabot, 2026-10-03).
+(micromark, knip) are package dependencies, pinned by the lockfile. From
+0.4.1 the gate reads Markdown with micromark, the parser markdownlint uses
+inside, and its GitHub autolink, footnote and table extensions
+([#357](https://github.com/londontypescript/temple-bar/issues/357),
+2027-01-01). markdownlint's library did it before: the gate used none of its
+style rules, and its maths extension brought in KaTeX, which had an open
+advisory. Maths (`$`) and directives (`:::`) are therefore read as ordinary
+text.
 knip stays at 6.48.0 until a later version no longer brings in zod through
 `formatly`, as every one from 6.49.0 does: zod 4.6.5, which knip 6.39.0
 brought in, had a known denial of service
@@ -86,10 +90,11 @@ This revised contract shipped in [0.0.10](../plans/0.0.10.md); until then the
 published 0.0.9 gate ran broad Markdown lint and cited-path checks. Fresh framework documents exposed the conflict between preserving
 upstream instructions and enforcing universal style. Parsing corrections
 preceded the policy change so comments and code examples do not create false
-link failures. A custom rule reads the library's public structural tokens
-for explicit references, sharing the interpretation used by local links.
-This avoids stock reference-rule false positives for Unicode labels and
-container prefixes. Packed delivery proves both genuine failures and
+link failures. Both checks share one reading of the parser's tokens. The
+parser reads an explicit reference without a definition as plain text, so an
+extension of the gate's own notes each closing bracket the parser turns down.
+It is added to one parse at a time and changes none of the parser's shared
+code. Packed delivery proves both genuine failures and
 framework-document preservation. Section anchors, empty links, table-cell checks, duplicate
 reference-label checks and MDX support are deferred; they need an explicit
 rendering contract or evidence before becoming universal blockers.

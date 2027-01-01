@@ -154,37 +154,50 @@ void test(
       assert.match(positive.stderr, /passed +markdown lint/);
       assert.match(positive.stderr, /passed +local links/);
 
-      for (const [example, diagnostic] of [
-        [
-          "[full][missing]",
-          /Missing link or image reference definition: "missing"/,
-        ],
-        [
-          "![collapsed][]",
-          /Missing link or image reference definition: "collapsed"/,
-        ],
-        ["[x][x]", /Missing link or image reference definition: "x"/],
+      // Each example goes after one blank line, below the whole README.
+      const exampleLine = README.split("\n").length + 1;
+      for (const [example, column, label] of [
+        ["[full][missing]", 1, "missing"],
+        ["![collapsed][]", 1, "collapsed"],
+        ["[x][x]", 1, "x"],
+        ["Text [full][missing]", 6, "missing"],
       ] as const) {
         write("README.md", `${README}\n${example}\n`);
         const result = await gate();
         assert.equal(result.code, 2, describe(result));
-        assert.match(result.stderr, diagnostic);
-        assert.match(result.stderr, /temple-bar-reference-labels/);
+        const place = `README.md:${String(exampleLine)}:${String(column)}`;
+        assert.ok(
+          result.stderr
+            .split("\n")
+            .some(
+              (line) =>
+                line.startsWith(`${place} temple-bar-reference-labels `) &&
+                line.includes(
+                  `Missing link or image reference definition: "${label}"`,
+                ),
+            ),
+          describe(result),
+        );
         assert.match(result.stderr, /failed +markdown lint/);
         assert.match(result.stderr, /passed +local links/);
       }
-      for (const example of [
-        "[inline](docs/gone.md)",
-        "![image](docs/gone.md)",
-        '<a href="docs/gone.md">HTML link</a>',
-        '<img src="docs/gone.md">',
-        "[reference][gone]\n\n[gone]: docs/gone.md",
-        "[outer ![nested][image]][gone]\n\n[gone]: docs/gone.md",
-      ]) {
+      // A link through a definition is reported at the definition.
+      for (const [example, below] of [
+        ["[inline](docs/gone.md)", 0],
+        ["![image](docs/gone.md)", 0],
+        ['<a href="docs/gone.md">HTML link</a>', 0],
+        ['<img src="docs/gone.md">', 0],
+        ["[reference][gone]\n\n[gone]: docs/gone.md", 2],
+        ["[outer ![nested][image]][gone]\n\n[gone]: docs/gone.md", 2],
+      ] as const) {
         write("README.md", `${README}\n${example}\n`);
         const result = await gate();
         assert.equal(result.code, 2, describe(result));
-        assert.match(result.stderr, /link docs\/gone\.md/);
+        const finding = `  README.md:${String(exampleLine + below)}: link docs/gone.md`;
+        assert.ok(
+          result.stderr.split("\n").includes(finding),
+          describe(result),
+        );
         assert.match(result.stderr, /failed +local links/);
         assert.match(result.stderr, /passed +markdown lint/);
       }

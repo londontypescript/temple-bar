@@ -8,8 +8,7 @@ import path from "node:path";
 
 import { createFakeContext, createFakeWriter } from "../../testing/fakes.ts";
 import { extractLocalTargets } from "../links-parse.ts";
-import { MARKDOWN_INTEGRITY_CONFIG } from "../markdown.ts";
-import { runMarkdownlint } from "../markdownlint-run.ts";
+import { runReferenceLabels } from "../reference-labels-run.ts";
 
 const LABEL_FINDING =
   /^README\.md:(\d+:\d+) .*Missing link or image reference definition: "([^"]*)"/;
@@ -20,10 +19,9 @@ export async function labelOutput(content: string): Promise<string[]> {
   const stderr = createFakeWriter();
   try {
     writeFileSync(path.join(dir, "README.md"), content);
-    const code = await runMarkdownlint(
+    const code = await runReferenceLabels(
       createFakeContext({ cwd: dir, stderr }),
       ["README.md"],
-      MARKDOWN_INTEGRITY_CONFIG,
     );
     const lines = stderr.lines.join("").split("\n").filter(Boolean);
     assert.equal(code, lines.length === 0 ? 0 : 1, lines.join("\n"));

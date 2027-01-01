@@ -296,3 +296,41 @@ void test("the whole message names the file, place, label and source text", asyn
     ],
   );
 });
+
+void test("the message shows a reference as written, even inside a commented-out part", async () => {
+  assert.deepEqual(await labelOutput("[a <!-- note --> b][gone]\n"), [
+    'README.md:1:1 temple-bar-reference-labels Explicit reference labels must be defined [Missing link or image reference definition: "gone"] [Context: "[a <!-- note --> b][gone]"]',
+  ]);
+});
+
+void test("dollar signs are ordinary text, so they hide no link", async () => {
+  assert.deepEqual(
+    await read("From $5 [a](docs/a.md) to $6.\n\n$$\n[b](docs/b.md)\n$$\n"),
+    { targets: ["1 docs/a.md", "4 docs/b.md"], labels: [] },
+  );
+  // Code can still open between them, and runs until it is closed.
+  assert.deepEqual(await read("$$\n```\n$$\n\n[no](docs/no.md)\n"), {
+    targets: [],
+    labels: [],
+  });
+});
+
+void test("lines of colons are ordinary text, as GitHub reads them", async () => {
+  assert.deepEqual(await read(":::note\n\n[a](docs/a.md) [b][gone]\n\n:::\n"), {
+    targets: ["3 docs/a.md"],
+    labels: ["3:16 gone"],
+  });
+  // A definition can't interrupt the paragraph the colons start.
+  assert.deepEqual(await read(":::note\n[x]: docs/x.md\n:::\n\n[a][x]\n"), {
+    targets: [],
+    labels: ["5:1 x"],
+  });
+});
+
+void test("quotes nested deeper than the call stack are still read", async () => {
+  const quotes = "> ".repeat(20_000);
+  assert.deepEqual(await read(`${quotes}[a](docs/a.md) [b][gone]\n`), {
+    targets: ["1 docs/a.md"],
+    labels: ["1:40016 gone"],
+  });
+});

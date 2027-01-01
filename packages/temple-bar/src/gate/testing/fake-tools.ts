@@ -11,12 +11,12 @@ import type { GateTools } from "../tools.ts";
 export interface FakeTools extends GateTools {
   /** The arguments knip was run with, one list per run. */
   readonly knipRuns: (readonly string[])[];
-  /** The file lists markdownlint was given, one per run. */
+  /** The file lists the Markdown label check was given, one per run. */
   readonly linted: (readonly string[])[];
 }
 
 export function createFakeTools(
-  exitCodes: { readonly knip?: number; readonly markdownlint?: number } = {},
+  exitCodes: { readonly knip?: number; readonly referenceLabels?: number } = {},
 ): FakeTools {
   const knipRuns: (readonly string[])[] = [];
   const linted: (readonly string[])[] = [];
@@ -27,9 +27,9 @@ export function createFakeTools(
       knipRuns.push(args);
       return Promise.resolve({ code: exitCodes.knip ?? 0 });
     },
-    markdownlint(_ctx, files) {
+    referenceLabels(_ctx, files) {
       linted.push(files);
-      return Promise.resolve(exitCodes.markdownlint ?? 0);
+      return Promise.resolve(exitCodes.referenceLabels ?? 0);
     },
   };
 }
