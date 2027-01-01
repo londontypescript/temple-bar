@@ -1,8 +1,8 @@
 // The checks the gate builds on npm packages: knip, and the Markdown label
 // check on micromark. They are the exact versions temple-bar itself depends on
-// (pinned by its lockfile), never a copy the project happens to have installed. So every project on the same
-// temple-bar runs the same checks, and a project can't swap in an older or
-// patched tool.
+// (pinned by its lockfile), never a copy the project happens to have
+// installed. So every project on the same temple-bar runs the same checks, and
+// a project can't swap in an older or patched tool.
 //
 // They sit behind one small interface, the way git and the filesystem sit
 // behind seams, so unit tests hand the gate fakes instead of running the

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -115,6 +116,22 @@ void test(
         options,
       );
       assert.equal(install.code, 0, describe(install));
+      const installed = readdirSync(path.join(dir, "node_modules", ".pnpm"));
+      // Proves the folder lists what was installed, so the next check means
+      // something.
+      assert.ok(
+        installed.some((name) => name.startsWith("micromark@")),
+        installed.join("\n"),
+      );
+      // None is needed to read links, and KaTeX has had security advisories.
+      assert.deepEqual(
+        installed.filter((name) =>
+          /^(?:markdownlint|micromark-extension-(?:math|directive)|katex)@/.test(
+            name,
+          ),
+        ),
+        [],
+      );
       const setup = await run("pnpm", ["exec", "temple-bar", "init"], options);
       assert.equal(setup.code, 0, describe(setup));
       assert.ok(

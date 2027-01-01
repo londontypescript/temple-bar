@@ -315,6 +315,19 @@ void test("dollar signs are ordinary text, so they hide no link", async () => {
   });
 });
 
+void test("a formula that looks like a link is read as one, unless it is in inline code", async () => {
+  // GitHub makes a link of the first one too. It shows the second as a
+  // formula, so there the check is stricter than GitHub.
+  assert.deepEqual(await read("$E[X](t)$\n\n$A[i][j]$\n"), {
+    targets: ["1 t"],
+    labels: ["3:3 j"],
+  });
+  assert.deepEqual(await read("`$E[X](t)$`\n\n`$A[i][j]$`\n"), {
+    targets: [],
+    labels: [],
+  });
+});
+
 void test("lines of colons are ordinary text, as GitHub reads them", async () => {
   assert.deepEqual(await read(":::note\n\n[a](docs/a.md) [b][gone]\n\n:::\n"), {
     targets: ["3 docs/a.md"],
@@ -324,6 +337,32 @@ void test("lines of colons are ordinary text, as GitHub reads them", async () =>
   assert.deepEqual(await read(":::note\n[x]: docs/x.md\n:::\n\n[a][x]\n"), {
     targets: [],
     labels: ["5:1 x"],
+  });
+});
+
+void test("colons end nothing, so code or HTML opened after them runs on, as on GitHub", async () => {
+  assert.deepEqual(await read(":::note\n```\n:::\n\n[no](docs/no.md)\n"), {
+    targets: [],
+    labels: [],
+  });
+  // HTML runs on to the next blank line.
+  assert.deepEqual(
+    await read(
+      ":::note\n<div>\n:::\n[no](docs/no.md)\n\n[a](docs/a.md) [b][gone]\n",
+    ),
+    { targets: ["6 docs/a.md"], labels: ["6:16 gone"] },
+  );
+});
+
+void test("text on or straight after a line of colons is read, as on GitHub", async () => {
+  // Indenting can't start a code block in the middle of a paragraph.
+  assert.deepEqual(await read(":::note\n    [a](docs/a.md) [b][gone]\n:::\n"), {
+    targets: ["2 docs/a.md"],
+    labels: ["2:20 gone"],
+  });
+  assert.deepEqual(await read(':::note{title="[a][gone]"}\ntext\n:::\n'), {
+    targets: [],
+    labels: ["1:16 gone"],
   });
 });
 
