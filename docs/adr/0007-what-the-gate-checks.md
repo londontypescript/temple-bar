@@ -8,7 +8,9 @@ lint scripts deny warnings
 2026-12-19: knip stays free of zod
 ([#554](https://github.com/londontypescript/temple-bar/issues/554)), and
 2027-01-01: lint scripts that hand off are refused
-([#521](https://github.com/londontypescript/temple-bar/issues/521)). Status:
+([#521](https://github.com/londontypescript/temple-bar/issues/521)) and
+Markdown is read with micromark
+([#357](https://github.com/londontypescript/temple-bar/issues/357)). Status:
 accepted (decisions 10, 15, 20, 23, 36, 43, 59, 102 and 103; 10 and 15 are
 recorded below with their implementation status).
 
