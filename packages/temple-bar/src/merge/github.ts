@@ -26,11 +26,25 @@ export interface PullRequest {
   readonly isCrossRepository: boolean;
 }
 
+/** Text from GitHub, made safe to print: on one line, without control or
+ * formatting characters. Anyone who can open a pull request chooses some of
+ * it, a workflow's name for example, and could otherwise forge a line of
+ * merge's output, colour it or reverse its direction. */
+export function oneLine(text: string): string {
+  const shown = text
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, "")
+    .trim();
+  return shown || "(nothing printable)";
+}
+
 function failure(result: GhResult): string {
   if (result.notFound) {
     return "the gh CLI is not installed (https://cli.github.com)";
   }
-  return result.stderr.trim() || `gh exited with code ${String(result.code)}`;
+  return result.stderr.trim() === ""
+    ? `gh exited with code ${String(result.code)}`
+    : oneLine(result.stderr);
 }
 
 async function ghJson(

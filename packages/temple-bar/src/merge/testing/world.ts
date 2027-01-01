@@ -20,11 +20,15 @@ import { fakeTreeReads } from "../../testing/git-trees.ts";
 import type { MergeDeps } from "../run.ts";
 import {
   BASE,
+  checkRunRow,
   GATE_COMMIT,
   HEAD,
+  latestOnly,
+  listPages,
   LOCAL_NEWER,
   MERGED_IN,
   REMOTE_NEWER,
+  workflowRunRow,
   type World,
 } from "./default-world.ts";
 
@@ -36,6 +40,7 @@ export {
   MERGED_IN,
   REMOTE_NEWER,
   type CheckRun,
+  type WorkflowRun,
   type World,
 } from "./default-world.ts";
 
@@ -78,6 +83,7 @@ export function harness(world: World): Harness {
   let merged = false;
   let prReads = 0;
   let checkReads = 0;
+  let workflowRunReads = 0;
   let mergeRequests = 0;
   let tip = world.localTip;
   let gated = false;
@@ -225,13 +231,18 @@ export function harness(world: World): Harness {
       );
     }
     if (joined.includes("/check-runs")) {
-      const runs =
-        world.checkRuns[Math.min(checkReads, world.checkRuns.length - 1)] ?? [];
+      const rows = (world.checkRuns[checkReads] ?? world.checkRuns.at(-1))?.map(
+        checkRunRow,
+      );
       checkReads++;
-      return ok(lines(runs));
+      const all = joined.includes("filter=all");
+      return ok(listPages(all ? (rows ?? []) : latestOnly(rows ?? [])));
     }
     if (joined.includes("/actions/runs?head_sha=")) {
-      return ok(lines(world.workflowRuns));
+      const runs =
+        world.workflowRuns[workflowRunReads] ?? world.workflowRuns.at(-1);
+      workflowRunReads++;
+      return ok(listPages((runs ?? []).map(workflowRunRow)));
     }
     if (joined.includes("/status?")) {
       return ok(lines(world.statuses));

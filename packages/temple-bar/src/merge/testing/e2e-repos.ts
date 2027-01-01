@@ -17,6 +17,7 @@ import { createGitSeam } from "../../seams/git.ts";
 import { createFakeHttp, createFakeWriter } from "../../testing/fakes.ts";
 import { configureTestRepo } from "../../testing/git-repo.ts";
 import type { MergeDeps } from "../run.ts";
+import { checkRunRow, listPages } from "./default-world.ts";
 
 export function git(dir: string, ...args: string[]): string {
   return execFileSync("git", args, {
@@ -127,9 +128,11 @@ export function fakeGitHub(setup: Setup, pullRequest: FakePullRequest) {
       );
     }
     if (joined.includes("/check-runs")) {
-      return Promise.resolve(
-        ok('{"name":"gate","status":"completed","conclusion":"success"}'),
-      );
+      const gate = { name: "gate", status: "completed", conclusion: "success" };
+      return Promise.resolve(ok(listPages([checkRunRow(gate, 0)])));
+    }
+    if (joined.includes("/actions/runs?")) {
+      return Promise.resolve(ok(listPages([])));
     }
     if (joined.startsWith("pr merge")) {
       // GitHub's squash: one new commit on main with the tree of the head.
