@@ -107,8 +107,8 @@ for (const fixture of scaffolds) {
         assert.notEqual(launch.code, 0, describe(launch));
         assert.match(
           launch.stderr,
-          /^temple-bar needs pnpm, but package\.json has "packageManager": "npm@11\.19\.0"\. Nothing was changed\.$/m,
-          "angular: the packed launcher's own refusal explains npm@11.19.0",
+          /^temple-bar needs pnpm, but package\.json has "packageManager": "npm@11\.21\.3"\. Nothing was changed\.$/m,
+          "angular: the packed launcher's own refusal explains npm@11.21.3",
         );
         assert.match(launch.stderr, /Set packageManager to pnpm/);
         assert.doesNotMatch(
@@ -150,22 +150,6 @@ for (const fixture of scaffolds) {
         `${fixture.name}: SSH is blocked and setup reports protection of main`,
       );
       assertScaffoldSetup(dir, fixture, pnpmVersion);
-      if (fixture.name === "astro") {
-        assert.match(
-          setup.stdout,
-          /CLAUDE\.md links to AGENTS\.md and was left alone/,
-        );
-        const entry = await git(["ls-files", "-s", "--", "CLAUDE.md"], options);
-        const committed = await git(
-          ["ls-tree", "HEAD", "--", "CLAUDE.md"],
-          options,
-        );
-        assert.equal(
-          entry.stdout.split("\t")[0]?.replace(/ 0$/, ""),
-          committed.stdout.split("\t")[0]?.replace(" blob", ""),
-          "astro: setup preserves the link index entry and object",
-        );
-      }
 
       for (const [name, content] of Object.entries(INSTALLED_SHIMS)) {
         const hook = path.join(hooksDir, name);

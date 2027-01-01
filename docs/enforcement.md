@@ -175,10 +175,13 @@ test in the suite (`scripts/selected-tests.test.ts`) fails if any tracked test
 file is run by none of them or by more than one.
 
 The release scaffold checker validates the packed gate's complete check report,
-exact per-framework missing-script expectations, verdict and exit code. Every
-other local check must pass; only the four GitHub-rule checks may be skipped,
-with the explicit isolated-origin reason. Missing, malformed or unexpected
-reports fail compatibility. Authentic scaffold Markdown is recorded and its
+exact per-framework missing-script expectations, verdict and exit code.
+Type-check coverage must have the result recorded for that scaffolder, and the
+unchecked files it lists must be the scaffold's own. Test coverage must be
+skipped for having no test files. Every other local check must pass, except a
+lint script refused for letting warnings pass; only the four GitHub-rule checks
+may be skipped, with the explicit isolated-origin reason. Missing, malformed or
+unexpected reports fail compatibility. Authentic scaffold Markdown is recorded and its
 bytes must survive setup; compatibility with missing scripts is not full gate
 success. `pnpm scaffold-check` exercises all seven live scaffolders before a
 release; it is an on-demand release check, not a required CI job.

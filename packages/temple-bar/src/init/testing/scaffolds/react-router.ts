@@ -1,15 +1,15 @@
-// Recorded on 2026-10-09 from create-react-router 8.4.0, without installing
-// dependencies, under pnpm 10.34.5 and Node 24.21.0:
-// pnpm create react-router@8.4.0 rr-app --yes --no-install --no-git-init
+// Recorded on 2027-01-01 from create-react-router 8.5.5, without installing
+// dependencies, under pnpm 10.34.5 and Node 26.15.1:
+// pnpm create react-router@8.5.5 rr-app --yes --no-install --no-git-init
 // Re-recording replaces these strings wholesale; never edit their content.
 
 export const reactRouter = {
   name: "react-router",
   scaffolder: "create-react-router",
-  version: "8.4.0",
+  version: "8.5.5",
   command:
-    "pnpm create react-router@8.4.0 rr-app --yes --no-install --no-git-init",
-  recordedOn: "2026-10-09",
+    "pnpm create react-router@8.5.5 rr-app --yes --no-install --no-git-init",
+  recordedOn: "2027-01-01",
   rootEntries: [
     ".agents",
     ".dockerignore",
@@ -40,6 +40,6 @@ export const reactRouter = {
     "README.md":
       "# Welcome to React Router!\n\nA modern, production-ready template for building full-stack React applications using React Router.\n\n[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)\n\n## Features\n\n- 🚀 Server-side rendering\n- ⚡️ Hot Module Replacement (HMR)\n- 📦 Asset bundling and optimization\n- 🔄 Data loading and mutations\n- 🔒 TypeScript by default\n- 🎉 TailwindCSS for styling\n- 📖 [React Router docs](https://reactrouter.com/)\n\n## Getting Started\n\n### Installation\n\nInstall the dependencies:\n\n```bash\nnpm install\n```\n\n### Development\n\nStart the development server with HMR:\n\n```bash\nnpm run dev\n```\n\nYour application will be available at `http://localhost:5173`.\n\n## Building for Production\n\nCreate a production build:\n\n```bash\nnpm run build\n```\n\n## Deployment\n\n### Docker Deployment\n\nTo build and run using Docker:\n\n```bash\ndocker build -t my-app .\n\n# Run the container\ndocker run -p 3000:3000 my-app\n```\n\nThe containerized application can be deployed to any platform that supports Docker, including:\n\n- AWS ECS\n- Google Cloud Run\n- Azure Container Apps\n- Digital Ocean App Platform\n- Fly.io\n- Railway\n\n### DIY Deployment\n\nIf you're familiar with deploying Node applications, the built-in app server is production-ready.\n\nMake sure to deploy the output of `npm run build`\n\n```\n├── package.json\n├── package-lock.json (or pnpm-lock.yaml, or bun.lockb)\n├── build/\n│   ├── client/    # Static assets\n│   └── server/    # Server-side code\n```\n\n## Styling\n\nThis template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.\n\n---\n\nBuilt with ❤️ using React Router.\n",
     "package.json":
-      '{\n  "name": "rr-app",\n  "private": true,\n  "type": "module",\n  "scripts": {\n    "build": "react-router build",\n    "dev": "react-router dev",\n    "start": "react-router-serve ./build/server/index.js",\n    "typecheck": "react-router typegen && tsc"\n  },\n  "dependencies": {\n    "@react-router/node": "^8.4.0",\n    "@react-router/serve": "^8.4.0",\n    "isbot": "^5.1.36",\n    "react": "^19.2.8",\n    "react-dom": "^19.2.8",\n    "react-router": "^8.4.0"\n  },\n  "devDependencies": {\n    "@react-router/dev": "^8.4.0",\n    "@tailwindcss/vite": "^4.2.2",\n    "@types/node": "^22",\n    "@types/react": "^19.2.18",\n    "@types/react-dom": "^19.2.7",\n    "tailwindcss": "^4.2.2",\n    "typescript": "^5.9.3",\n    "vite": "^8.0.3"\n  }\n}',
+      '{\n  "name": "rr-app",\n  "private": true,\n  "type": "module",\n  "scripts": {\n    "build": "react-router build",\n    "dev": "react-router dev",\n    "start": "react-router-serve ./build/server/index.js",\n    "typecheck": "react-router typegen && tsc"\n  },\n  "dependencies": {\n    "@react-router/node": "^8.5.5",\n    "@react-router/serve": "^8.5.5",\n    "isbot": "^5.1.36",\n    "react": "^19.3.1",\n    "react-dom": "^19.3.1",\n    "react-router": "^8.5.5"\n  },\n  "devDependencies": {\n    "@react-router/dev": "^8.5.5",\n    "@tailwindcss/vite": "^4.2.2",\n    "@types/node": "^22",\n    "@types/react": "^19.3.0",\n    "@types/react-dom": "^19.3.0",\n    "tailwindcss": "^4.2.2",\n    "typescript": "^5.9.3",\n    "vite": "^8.0.3"\n  }\n}',
   },
 };
