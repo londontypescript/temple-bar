@@ -103,6 +103,6 @@ void test("init help: --create-ruleset never answers the bypass list question", 
   });
   assert.match(
     command.details ?? "",
-    /--create-ruleset {8}The user already said yes to the rulesets\n {26}and CodeQL\. Answers only that question\.\n {26}It never answers the question about the\n {26}judge ruleset's bypass list\./,
+    /--create-ruleset {8}The user already said yes to the rulesets,\n {26}CodeQL and Dependabot alerts\. Answers only\n {26}that question\.\n {26}It never answers the question about the\n {26}judge ruleset's bypass list\./,
   );
 });

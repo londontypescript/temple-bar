@@ -1,12 +1,12 @@
 // A stateful fake GitHub for setup's protection tests: one repository
 // (acme/widgets), its rulesets, the rules they make effective, the files at
-// the default branch's tip, CodeQL's default setup, analyses and runs, and
-// the squash merge defaults. Writes change it as GitHub does: a POST adds a
-// ruleset, a PUT replaces only the fields it sends, a PATCH sets default
-// setup or the squash defaults. Every call is recorded, so a test asserts
-// the exact writes and their absence; a call it doesn't model throws, so a
-// test can't pass by reading something setup shouldn't. Excluded from the
-// build (tsconfig.build.json excludes src/**/testing/**).
+// the default branch's tip, CodeQL's default setup, analyses and runs, the
+// squash merge defaults and Dependabot alerts. Writes change it as GitHub
+// does: a POST adds a ruleset, a PUT replaces only the fields it sends, a
+// PATCH sets default setup or the squash defaults. Every call is recorded, so
+// a test asserts the exact writes and their absence; a call it doesn't model
+// throws, so a test can't pass by reading something setup shouldn't. Excluded
+// from the build (tsconfig.build.json excludes src/**/testing/**).
 
 import type { GhResult } from "../../seams/gh.ts";
 import type { FakeGh } from "../../testing/fakes.ts";
@@ -40,6 +40,7 @@ export interface GithubWorld {
   defaultBranch: string;
   admin: boolean;
   squash: { title: string; message: string };
+  dependabotAlerts: boolean;
   /** The tip's sha; "" for a repository with no commits. */
   sha: string;
   files: string[];
@@ -61,6 +62,8 @@ export interface GithubWorld {
 }
 
 export const REPO = "repos/acme/widgets";
+/** The path of setup's one GraphQL read, as `gh api` takes it. */
+export const GRAPHQL = "graphql";
 
 export const ok = (body: unknown = {}): GhResult => ({
   code: 0,
@@ -95,7 +98,8 @@ const PATCH_LANGUAGES = [
 /** A call as the world sees it. */
 export interface WorldCall {
   readonly method: string;
-  /** The API path without its query. */
+  /** The API path without its query; GRAPHQL for the GraphQL read, whose
+   * `input` is gh's own arguments. */
   readonly path: string;
   readonly query: string;
   readonly input: unknown;
@@ -118,12 +122,18 @@ function asCall(
   args: readonly string[],
   input?: string,
 ): WorldCall | undefined {
-  if (args[0] !== "api" || args.includes("--hostname")) {
+  // Setup's reads of who owns a repository name the host straight after the
+  // path, and aren't this world's to answer.
+  if (args[0] !== "api" || args[2] === "--hostname") {
     return undefined;
   }
   const method = args.includes("--method")
     ? (args[args.indexOf("--method") + 1] ?? "GET")
     : "GET";
+  // A read, though gh sends it as a POST: tests count POSTs as changes.
+  if (args[1] === "graphql") {
+    return { method: "GET", path: GRAPHQL, query: "", input: args };
+  }
   const target = args.find((arg) => arg.startsWith("repos/"));
   if (target === undefined) {
     return undefined;
@@ -152,6 +162,9 @@ function tree(world: GithubWorld) {
 }
 
 function read(world: GithubWorld, call: WorldCall): GhResult | undefined {
+  if (call.path === GRAPHQL) {
+    return graphql(world, call);
+  }
   const rest = call.path === REPO ? "" : call.path.slice(REPO.length);
   const branch = encodeURIComponent(world.defaultBranch);
   if (rest === "") {
@@ -246,6 +259,29 @@ function read(world: GithubWorld, call: WorldCall): GhResult | undefined {
   return undefined;
 }
 
+/** The one GraphQL read setup makes: whether Dependabot alerts are on, and
+ * what the reader may do here. */
+function graphql(world: GithubWorld, call: WorldCall): GhResult | undefined {
+  const sent = call.input as readonly string[];
+  // Only `-f` sends text as it is: `-F` would send a repository named `123`
+  // as a number, which GitHub refuses for a String.
+  const asText = (field: string) => sent[sent.indexOf(field) - 1] === "-f";
+  return asText("owner=acme") &&
+    asText("name=widgets") &&
+    sent.some((arg) =>
+      arg.includes("{ hasVulnerabilityAlertsEnabled viewerPermission }"),
+    )
+    ? ok({
+        data: {
+          repository: {
+            hasVulnerabilityAlertsEnabled: world.dependabotAlerts,
+            viewerPermission: world.admin ? "ADMIN" : "READ",
+          },
+        },
+      })
+    : undefined;
+}
+
 function write(world: GithubWorld, call: WorldCall): GhResult | undefined {
   const rest = call.path.slice(REPO.length);
   const body = (call.input ?? {}) as Record<string, unknown>;
@@ -295,6 +331,11 @@ function write(world: GithubWorld, call: WorldCall): GhResult | undefined {
       run_url: "https://api.github.com/run",
     });
   }
+  if (call.method === "PUT" && rest === "/vulnerability-alerts") {
+    // GitHub answers 204 with no body, whether or not they were already on.
+    world.dependabotAlerts = true;
+    return { code: 0, stdout: "", stderr: "", notFound: false };
+  }
   if (call.method === "PATCH" && rest === "") {
     const {
       squash_merge_commit_title: title,
@@ -318,7 +359,7 @@ export function worldAnswer(
   hooks: WorldHooks = {},
 ): GhResult | undefined {
   const call = asCall(args, input);
-  if (!call?.path.startsWith(REPO)) {
+  if (!call?.path.startsWith(REPO) && call?.path !== GRAPHQL) {
     return undefined;
   }
   const answer =

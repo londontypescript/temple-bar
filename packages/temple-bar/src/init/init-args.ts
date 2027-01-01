@@ -3,7 +3,8 @@
 // value can never be another option (`--owner --create-repo`).
 //
 //   --create-repo             the user said yes to creating the repository
-//   --create-ruleset          the user said yes to the rulesets and CodeQL
+//   --create-ruleset          the user said yes to the rulesets, CodeQL
+//                             and Dependabot alerts
 //   --owner <organisation>    the user's answer: who owns the new repository
 //   --identities <code>       the code of the commit identities they saw
 //

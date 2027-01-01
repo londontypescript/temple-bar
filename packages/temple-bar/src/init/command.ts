@@ -1,13 +1,13 @@
-// `temple-bar init`: checks the requirements and which repository it may
-// set up (a public one owned by an organisation, ADR 0021), offers the
-// GitHub changes (repo creation; the rulesets and CodeQL under one yes) only
-// on an explicit yes, writes AGENTS.md, its companion docs, the workflows
-// and package.json where they're missing, then installs the hooks. Every
-// hard stop below happens before any write, so a failed run leaves the repo
-// untouched; a stop at a GitHub question writes only .gitignore. A path
-// setup refuses to write through (a symlink) is reported when it's found,
-// and the run still writes every other file and installs the hooks, then
-// ends non-zero.
+// `temple-bar init`: checks the requirements and which repository it may set
+// up (a public one owned by an organisation, ADR 0021), offers the GitHub
+// changes (repo creation; the rulesets, CodeQL and Dependabot alerts under
+// one yes) only on an explicit yes, writes AGENTS.md, its companion docs, the
+// workflows and package.json where they're missing, then installs the hooks.
+// Every hard stop below happens before any write, so a failed run leaves the
+// repo untouched; a stop at a GitHub question writes only .gitignore. A path
+// setup refuses to write through (a symlink) is reported when it's found, and
+// the run still writes every other file and installs the hooks, then ends
+// non-zero.
 
 import type { CommandEntry } from "../registry.ts";
 import type { Context } from "../context.ts";
@@ -190,6 +190,7 @@ async function runInit(
   if (protection.said !== "") {
     ctx.stdout.write(`${protection.said}\n`);
   }
+  ctx.stdout.write(`${protection.alerts}\n`);
 
   const files = await writeFiles();
   if (!targets.refusals.has(".gitignore"))
@@ -357,8 +358,8 @@ export function createInitCommand(deps: InitDeps): CommandEntry {
       "public, is refused before anything is written. " +
       "Setup asks before creating a GitHub repository and making its first " +
       "push, showing every commit identity that push makes public, and once " +
-      "more before changing GitHub's protection of `main`: its rulesets and " +
-      "CodeQL code scanning. " +
+      "more before changing GitHub's protection of `main`: its rulesets, " +
+      "CodeQL code scanning and Dependabot alerts. " +
       "With no terminal to ask in (an agent's shell), nothing is created " +
       "and setup says which flags to pass.\n\n" +
       "Options:\n" +
@@ -369,8 +370,9 @@ export function createInitCommand(deps: InitDeps): CommandEntry {
       "                          the new repository.\n" +
       "  --identities <code>     The code setup showed with the commit\n" +
       "                          identities the user agreed to publish.\n" +
-      "  --create-ruleset        The user already said yes to the rulesets\n" +
-      "                          and CodeQL. Answers only that question.\n" +
+      "  --create-ruleset        The user already said yes to the rulesets,\n" +
+      "                          CodeQL and Dependabot alerts. Answers only\n" +
+      "                          that question.\n" +
       "                          It never answers the question about the\n" +
       "                          judge ruleset's bypass list.\n\n" +
       "An agent passes a flag only after the user said yes in chat. A wrong " +

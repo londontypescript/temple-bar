@@ -3,6 +3,7 @@
 // agent passes after the user said yes in chat answers it, and only it.
 
 import type { CodeQlChange } from "./code-scanning.ts";
+import { ALERTS_SUMMARY } from "./dependabot-alerts.ts";
 import { listed } from "./protection-items.ts";
 import { SQUASH_DEFAULTS_SUMMARY } from "./repo-settings.ts";
 import { checksSummary, type RequiredCheck } from "./required-checks.ts";
@@ -30,6 +31,9 @@ export interface ProtectionWork {
   readonly checks?: readonly RequiredCheck[];
   /** Set the squash merge defaults (repo-settings.ts). */
   readonly squashDefaults?: boolean;
+  /** Turn on Dependabot alerts (dependabot-alerts.ts). Never a step of the
+   * protection the verdict judges. */
+  readonly dependabotAlerts?: boolean;
 }
 
 function codeQlPart(change: CodeQlChange): string {
@@ -63,6 +67,9 @@ export function protectionQuestion(work: ProtectionWork): string {
   }
   if (work.squashDefaults === true) {
     parts.push(SQUASH_DEFAULTS_SUMMARY);
+  }
+  if (work.dependabotAlerts === true) {
+    parts.push(ALERTS_SUMMARY);
   }
   const last = parts.pop() ?? "";
   const list = parts.length === 0 ? last : `${parts.join(", ")}, and ${last}`;

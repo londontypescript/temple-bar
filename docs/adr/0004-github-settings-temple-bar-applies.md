@@ -1,7 +1,7 @@
 # ADR 0004: Which GitHub settings temple-bar applies
 
-Date: 2026-10-01, amended 2026-11-12, 2026-11-13 and 2026-12-01. Status: accepted
-(decisions 25, 34 and 40).
+Date: 2026-10-01, amended 2026-11-12, 2026-11-13, 2026-12-01 and 2027-01-01.
+Status: accepted (decisions 25, 34 and 40).
 
 ## Context
 
@@ -85,6 +85,21 @@ them back: settings it can't read, or that still differ after the change,
 leave setup not finished, and it never changes them without the yes. The gate
 doesn't check them; the required title check validates the description
 instead (decision 86, [ADR 0016](0016-agent-rules-and-the-merge-loop.md)).
+2027-01-01: the list gains Dependabot alerts
+([#235](https://github.com/londontypescript/temple-bar/issues/235)), GitHub's
+warnings about dependencies with known security problems. Setup turns them on
+under the same yes as the rulesets, then reads the setting back. It turns on
+the alerts only, never Dependabot's own update pull requests. Alerts are
+advisory: one closes only once its fix is on the default branch, so a check
+that refused on open alerts would block the pull request that fixes one. So
+unlike the rest of the list, they never decide whether setup is finished. When
+they stay off (the user said no, GitHub refused, or the user isn't a
+repository admin) or can't be read, setup says so and how to turn them on, and
+finishes as it otherwise would. Setup reads the setting through GitHub's
+GraphQL API, because the REST API answers "Not Found" both when alerts are off
+and when the user isn't allowed to see the setting. GraphQL answers on or off
+even to a user who can only read the repository, and says whether the user is
+an admin.
 
 ## What would end it
 
