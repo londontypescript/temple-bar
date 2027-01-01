@@ -16,7 +16,8 @@ import { COMPANION_FILES } from "../../packages/temple-bar/src/init/companion-do
 import { INSTALLED_SHIMS } from "../../packages/temple-bar/src/gate/core.ts";
 import type { ScaffoldFixture } from "../../packages/temple-bar/src/init/testing/scaffolds/index.ts";
 import { expectation, manifest, object, shippedFiles } from "./expectation.ts";
-import { recipes } from "./recipes.ts";
+import { validateGate } from "./gate-validation.ts";
+import { recipes, type TypeCheckCoverage } from "./recipes.ts";
 import type { PrepareResources } from "./resources.ts";
 import type { Command, Runner, RunResult } from "./runner.ts";
 import { capture, type Snapshot } from "./snapshot.ts";
@@ -144,6 +145,8 @@ export const minimalFiles = {
     '{\n\t"name": "app",\n\t"scripts": {"lint": "lint-tool"},\n\t"custom": {"value": [1, "kept"]}\n}\n',
   ".gitignore": "node_modules/\n",
   ".npmrc": "engine-strict=true\n",
+  // The one TypeScript file the fake gate reports as unchecked.
+  "eslint.config.ts": "export default [];\n",
 };
 
 export function fixture(
@@ -278,6 +281,8 @@ export function world(
               ? `  missing  ${name} (not in package.json)`
               : `  passed   ${name}`,
           ),
+          "  failed   type-check coverage (1 file(s) unchecked)",
+          "  skipped  test coverage (no test files)",
           ...[
             "core setup",
             "gate and title workflows",
@@ -296,8 +301,8 @@ export function world(
           ].map((name) => `  skipped  ${name} (origin is not on GitHub)`),
         ];
         return {
-          code: missing.length > 0 ? 2 : 0,
-          output: `${missing.length > 0 ? `gate: repo missing script(s): ${missing.join(", ")}\n` : ""}gate: checks:\n${outcomes.join("\n")}\n${missing.length > 0 ? `gate: failed: ${missing.join(", ")}` : "gate: passed"}\n`,
+          code: missing.length > 0 ? 2 : 1,
+          output: `${missing.length > 0 ? `gate: repo missing script(s): ${missing.join(", ")}\n` : ""}${uncheckedMessage(["eslint.config.ts"])}gate: checks:\n${outcomes.join("\n")}\ngate: failed: ${[...missing, "type-check coverage"].join(", ")}\n`,
           stdout: "",
           timedOut: false,
         };
@@ -313,4 +318,82 @@ export function world(
     },
   };
   return state;
+}
+
+/** What the gate prints of `files` when no typecheck script checks them,
+ * written out by hand, as `gateReport` is. */
+export function uncheckedMessage(files: readonly string[]): string {
+  return `gate: ${String(files.length)} TypeScript file(s) that no typecheck script checks:
+  the root:
+    the root has no typecheck script (reported above)
+${files.map((file) => `    ${file}\n`).join("")}  listings made: none
+  fix: include each file in a tsconfig a typecheck script checks, or list it under "coverageExclusions" in temple-bar.config.json
+`;
+}
+
+/** The TypeScript files `gateReport` is about. */
+export const REPORT_FILES = ["src/App.tsx", "vite.config.ts"];
+/** The scripts `gateReport` says are missing. */
+export const MISSING_IN_REPORT = ["typecheck", "format:check", "test"];
+/** The gate's closing output for a scaffold with TypeScript files and only a
+ * `lint` script, written out by hand so the validator is judged against the
+ * gate's text and not against its own list. */
+export const gateReport = `gate: the repo has files of its own, but package.json is missing script(s): typecheck, format:check, test
+${uncheckedMessage(REPORT_FILES)}gate: checks:
+  passed   workspace packages (the root alone: no pnpm-workspace.yaml)
+  missing  typecheck (not in package.json)
+  passed   lint
+  missing  format:check (not in package.json)
+  missing  test (not in package.json)
+  failed   type-check coverage (2 file(s) unchecked)
+  skipped  test coverage (no test files)
+  passed   core setup (5 hooks unchanged)
+  passed   gate and title workflows (2 exact copies)
+  passed   file-length cap (all files within cap)
+  passed   AGENTS.md size (159 lines)
+  passed   markdown lint (7 markdown file(s))
+  passed   local links (7 markdown file(s))
+  passed   unused code (knip) (only comment-only unused files)
+  passed   regex shapes in tests (no test files)
+  skipped  branch ruleset (origin is not on GitHub)
+  skipped  judge ruleset (origin is not on GitHub)
+  skipped  code scanning rule (origin is not on GitHub)
+  skipped  gate and title checks rule (origin is not on GitHub)
+gate: failed: typecheck, format:check, test, type-check coverage
+`;
+
+/** The same report for a scaffold with no TypeScript files. */
+export function withoutTypeScript(text: string): string {
+  return text
+    .replace(uncheckedMessage(REPORT_FILES), "")
+    .replace(
+      "failed   type-check coverage (2 file(s) unchecked)",
+      "skipped  type-check coverage (no TypeScript files)",
+    )
+    .replace(", type-check coverage\n", "\n");
+}
+
+/** The findings for a gate run on a scaffold whose package.json is `pkg`. */
+export function judgeGate(
+  output: string,
+  code: number,
+  pkg: string,
+  expectedMissing: readonly string[] = MISSING_IN_REPORT,
+  coverage: TypeCheckCoverage = "unchecked",
+  files: readonly string[] = coverage === "no TypeScript files"
+    ? []
+    : REPORT_FILES,
+): string[] {
+  const project = tempProject({ "package.json": pkg });
+  try {
+    return validateGate(
+      project.snapshot,
+      { code, timedOut: false, output, stdout: "" },
+      expectedMissing,
+      coverage,
+      files,
+    );
+  } finally {
+    project.close();
+  }
 }

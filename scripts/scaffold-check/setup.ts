@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expectation } from "./expectation.ts";
-import { validateGate } from "./gate-validation.ts";
+import { typeScriptFiles, validateGate } from "./gate-validation.ts";
+import type { TypeCheckCoverage } from "./recipes.ts";
 import type { Resources } from "./resources.ts";
 import type { Runner, RunResult } from "./runner.ts";
 import type { Snapshot } from "./snapshot.ts";
@@ -43,9 +44,13 @@ export async function setup(
   resources: Resources,
   pnpmVersion: string,
   expectedMissing: readonly string[],
+  typeCheckCoverage: TypeCheckCoverage | undefined,
   signal?: AbortSignal,
 ): Promise<SetupResult> {
   const expected = expectation(snapshot);
+  // Read before anything else touches the project, so these are the
+  // scaffolder's own files; the snapshot keeps only the ones setup reads.
+  const typeScript = typeScriptFiles(project);
   const information: string[] = [];
   const findings: string[] = [];
   const run = (
@@ -128,7 +133,15 @@ export async function setup(
     "https://git.example.invalid/acme/widgets.git",
   ]);
   const gate = await run("pnpm", ["run", "gate"]);
-  findings.push(...validateGate(snapshot, gate, expectedMissing));
+  findings.push(
+    ...validateGate(
+      snapshot,
+      gate,
+      expectedMissing,
+      typeCheckCoverage,
+      typeScript,
+    ),
+  );
   information.push(`gate report:\n${report(gate)}`);
   return { findings, unknown: [], information };
 }
