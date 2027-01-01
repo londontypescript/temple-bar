@@ -24,8 +24,8 @@ Options (passed on to \`temple-bar init\`):
                           new repository.
   --identities <code>     The code setup showed with the commit identities
                           the user agreed to publish.
-  --create-ruleset        The user already said yes to creating the \`main\`
-                          ruleset
+  --create-ruleset        The user already said yes to the rulesets, CodeQL
+                          and Dependabot alerts.
   -h, --help              Show this help and change nothing
 
 An agent passes a flag only after the user said yes in chat. A bad value,

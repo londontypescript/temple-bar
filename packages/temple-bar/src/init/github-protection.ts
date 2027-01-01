@@ -8,7 +8,10 @@
 //   once CodeQL has analysed the default branch (code-scanning.ts);
 // - the gate and title checks, once their workflows are on the default
 //   branch (required-checks.ts);
-// - the squash merge defaults (repo-settings.ts).
+// - the squash merge defaults (repo-settings.ts);
+// - Dependabot alerts (dependabot-alerts.ts), which are advisory: they are
+//   turned on and reported whatever the rest came to, and never decide the
+//   verdict.
 //
 // Only an explicit yes (the prompt, or the --create-ruleset flag an agent
 // passes after the user said yes in chat) changes anything, and the question
@@ -33,6 +36,7 @@ import {
   withCodeQl,
   type CodeQlStep,
 } from "./code-scanning.ts";
+import { offersAlerts, readAlerts, settleAlerts } from "./dependabot-alerts.ts";
 import {
   hasBranchRuleset,
   listingUnreadable,
@@ -51,6 +55,7 @@ import {
   judgeRulesetBody,
   MANUAL_JUDGE_RULESET_STEPS,
 } from "./judge-ruleset.ts";
+import type { ConfirmResult } from "../seams/prompt.ts";
 import { couldntRead, repoPath, type Item } from "./protection-items.ts";
 import {
   protectionQuestion,
@@ -89,6 +94,9 @@ import { rerunInit, type GithubOrigin } from "./requirements.ts";
 export interface ProtectionOutcome {
   /** What setup did on GitHub, printed when protection runs. */
   readonly said: string;
+  /** How Dependabot alerts stand, printed beside it. Never part of the
+   * verdict. */
+  readonly alerts: string;
   readonly verdict: Verdict;
 }
 
@@ -272,9 +280,11 @@ export async function offerProtection(
   approved = false,
 ): Promise<ProtectionOutcome> {
   const planning = await readProtectionState(ctx, repoRoot, origin);
+  const alerts = await readAlerts(ctx, repoRoot, origin);
   if (!planning.ok) {
     return {
       said: "",
+      alerts: await settleAlerts(ctx, repoRoot, origin, alerts, undefined),
       verdict: unfinishedOrPending([
         { row: "N1", text: listingUnreadable(planning.listingError) },
       ]),
@@ -293,14 +303,20 @@ export async function offerProtection(
   const items: Item[] = [];
   let said = "";
   let done: ReadonlySet<StepId> = new Set();
+  const dependabotAlerts = offersAlerts(alerts);
+  let answer: ConfirmResult | undefined;
+  if (steps.length > 0 || dependabotAlerts) {
+    answer = approved
+      ? "yes"
+      : await ctx.prompt.confirm(
+          protectionQuestion({ ...work, dependabotAlerts }),
+        );
+  }
   if (steps.length === 0) {
     said =
       "The rulesets for the default branch already exist; left them alone.";
   } else {
     const manual = steps.map((step) => step.manual).join("\nThen:\n");
-    const answer = approved
-      ? "yes"
-      : await ctx.prompt.confirm(protectionQuestion(work));
     if (answer === "no") {
       items.push({
         row: "N11",
@@ -326,6 +342,9 @@ export async function offerProtection(
       }
     }
   }
+  // After the protection steps, and even when one of them failed: the yes
+  // covered the alerts too.
+  const alertsSaid = await settleAlerts(ctx, repoRoot, origin, alerts, answer);
   const putBack = await offerPutBack(
     ctx,
     repoRoot,
@@ -356,6 +375,7 @@ export async function offerProtection(
   const verification = await readProtectionState(ctx, repoRoot, origin);
   return {
     said,
+    alerts: alertsSaid,
     verdict: verification.ok
       ? protectionVerdict(verification.state, carried, origin)
       : unfinishedOrPending([

@@ -16,7 +16,8 @@ import path from "node:path";
 // ruleset (the rules GitHub enforces are its rules) and squash merge
 // defaults already in place, none of setup's workflows on the default
 // branch yet, and CodeQL's default setup configured with no languages and
-// never run, as phase P found GitHub starts a new organisation repository.
+// never run, as phase P found GitHub starts a new organisation repository,
+// and Dependabot alerts on.
 // The upgrade tests run older published versions through it first, so it
 // also answers the paths they read (no query, no `ref`). Node resolves the
 // first argument to an absolute path (it takes it for a script), so only
@@ -59,6 +60,10 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
     [repo + "/actions/workflows?per_page=100"]: {"total_count":0,"workflows":[]},
   };
   if (args[0] === "auth") {
+    process.exit(0);
+  }
+  if (args[0] === "api" && args[1] === "graphql" && ["owner=acme", "name=widgets"].every((field) => args[args.indexOf(field) - 1] === "-f")) {
+    process.stdout.write(JSON.stringify({"data":{"repository":{"hasVulnerabilityAlertsEnabled":true,"viewerPermission":"ADMIN"}}}));
     process.exit(0);
   }
   if (args[0] === "api" && Object.hasOwn(answers, args[1])) {

@@ -17,9 +17,9 @@ import {
   type GithubWorld,
   type WorldAnalysis,
   type WorldHooks,
-  type WorldRuleset,
   type WorldRun,
 } from "./github-world.ts";
+import type { WorldRuleset } from "./rulesets-world.ts";
 
 export const MAIN_ID = 42;
 export const JUDGE_ID = 7;
@@ -75,7 +75,9 @@ export function judgeRuleset(): WorldRuleset {
 }
 
 /** A new organisation repository: README only, no rulesets, GitHub's own
- * squash defaults, default setup configured with no languages. */
+ * squash defaults, default setup configured with no languages, and
+ * Dependabot alerts on, as an organisation can have them for every new
+ * repository. */
 export function newOrgRepoWorld(): GithubWorld {
   return {
     fullName: "acme/widgets",
@@ -83,6 +85,7 @@ export function newOrgRepoWorld(): GithubWorld {
     defaultBranch: "main",
     admin: true,
     squash: { title: "COMMIT_OR_PR_TITLE", message: "COMMIT_MESSAGES" },
+    dependabotAlerts: true,
     sha: "c0ffee1",
     files: ["README.md"],
     truncated: false,

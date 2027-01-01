@@ -136,7 +136,7 @@ Don't run a scaffolder after setup: some delete or replace `AGENTS.md` and `pack
 
 ### What setup does
 
-Setup writes the rules into `AGENTS.md`, installs the git hooks, and adds the gate and three CI workflows. With your yes, it also switches on `main`'s protection and CodeQL code scanning on GitHub.
+Setup writes the rules into `AGENTS.md`, installs the git hooks, and adds the gate and three CI workflows. With your yes, it also switches on `main`'s protection, CodeQL code scanning and Dependabot alerts on GitHub.
 
 It never deletes files, rewrites history, or creates or pushes anything on GitHub without asking, and running it twice changes nothing. Installing it runs no install scripts.
 
