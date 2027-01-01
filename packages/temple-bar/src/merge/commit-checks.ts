@@ -115,8 +115,8 @@ async function readWholeList<T extends { readonly id: number }>(
     if (pages.length === 0) {
       refuse(`could not read ${what}: gh returned something unexpected`);
     }
-    // An item pushed onto the next page between two reads is listed twice;
-    // the later copy is the newer one.
+    // A run that starts while the pages are read pushes an item onto the
+    // next page, where it is listed again; that later copy is the newer one.
     const items = new Map<number, T>();
     for (const item of pages.flatMap((page) => page.items)) {
       const parsed = query.parse(fieldsOf(item, what));
