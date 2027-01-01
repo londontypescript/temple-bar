@@ -6,7 +6,9 @@ lint scripts deny warnings
 2026-11-13: regex shapes in tests
 ([#512](https://github.com/londontypescript/temple-bar/issues/512)), and
 2026-12-19: knip stays free of zod
-([#554](https://github.com/londontypescript/temple-bar/issues/554)). Status:
+([#554](https://github.com/londontypescript/temple-bar/issues/554)), and
+2027-01-01: lint scripts that hand off are refused
+([#521](https://github.com/londontypescript/temple-bar/issues/521)). Status:
 accepted (decisions 10, 15, 20, 23, 36, 43, 59, 102 and 103; 10 and 15 are
 recorded below with their implementation status).
 
@@ -175,6 +177,21 @@ a script that names one of the three tools must be plain commands joined by
 file, so the rule is easy to check and to fix. Other tools and languages are
 the project's own. It holds in every package the gate checks, under
 [ADR 0015](0015-every-package-checked-and-guarded.md)'s decision 67.
+2027-01-01: a `lint` script that hands off where the gate can't follow is
+refused too, even when it names no linter
+([#521](https://github.com/londontypescript/temple-bar/issues/521)): it passed
+unchecked before. That means a pnpm workspace run under any of pnpm's names
+for it (`-r`, `--recursive`, `--parallel`, `--filter`, `-F`, `--filter-prod`,
+and the command `pnpm recursive`, `multi` or `m`), turbo and nx, also behind
+leading assignments, `cross-env`, `npx` and `pnpm exec` or `dlx`, and however
+many scripts away. pnpm's flags count only where pnpm reads them as its own,
+before the script's name; one after it is passed on to the script. When the
+package has its own script named `turbo` or `nx`, `pnpm turbo` runs that
+script, so the gate reads the script instead. The gate follows no new forms:
+the fix is to call the linter directly in each package, which the gate then
+checks there. The message says such a script may let warnings pass, not that
+it does. A wrapper such as `node scripts/lint.mjs` stays unread, and making it
+fail on warnings is the project's own.
 
 **Decision 103: two regex shapes stay out of test files.** In every project
 temple-bar sets up, whatever its linter, the gate fails a test file holding

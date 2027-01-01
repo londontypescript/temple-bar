@@ -10,12 +10,13 @@
 // docs/adr/0015-every-package-checked-and-guarded.md).
 //
 // A `lint` script that runs ESLint, oxlint or Biome without its
-// deny-warnings flag still runs, so its output is seen, but fails: a
-// warning would otherwise pass (see lint-warnings.ts).
+// deny-warnings flag, or hands off where the gate can't follow, still runs, so
+// its output is seen, but fails: a warning could otherwise pass (see
+// lint-warnings.ts).
 
 import type { Context } from "../context.ts";
-import { formatLintFindings } from "./lint-message.ts";
-import { lintScriptFindings } from "./lint-warnings.ts";
+import { formatLintFindings, lintVerdict } from "./lint-message.ts";
+import { lintScriptFindings, type LintFinding } from "./lint-warnings.ts";
 import type { CheckOutcome } from "./report.ts";
 import {
   isNoOpScript,
@@ -120,16 +121,18 @@ async function runEach(
   return results;
 }
 
-/** The lint outcome's detail when the script lets warnings pass, with its
+/** The lint outcome's detail when the script has `findings`, with its
  * own exit code when it failed too, or that it couldn't run. */
-function lintDetail(results: readonly ScriptRunResult[]): string {
+function lintDetail(
+  findings: readonly LintFinding[],
+  results: readonly ScriptRunResult[],
+): string {
+  const verdict = lintVerdict(findings);
   const exitCode = results.find(({ script }) => script === "lint")?.exitCode;
   if (exitCode === undefined) {
-    return "lets warnings pass; not run: the gate can't start its package manager";
+    return `${verdict}; not run: the gate can't start its package manager`;
   }
-  return exitCode === 0
-    ? "lets warnings pass"
-    : `lets warnings pass; exit ${String(exitCode)}`;
+  return exitCode === 0 ? verdict : `${verdict}; exit ${String(exitCode)}`;
 }
 
 /** Runs the four scripts in `target`'s folder, each through `commandFor`,
@@ -192,7 +195,11 @@ export async function runPackageScripts(
         return { name, status: "no-op", detail: JSON.stringify(noOp.command) };
       }
       if (script === "lint" && lintFindings.length > 0) {
-        return { name, status: "failed", detail: lintDetail(results) };
+        return {
+          name,
+          status: "failed",
+          detail: lintDetail(lintFindings, results),
+        };
       }
       if (commandFor === undefined && runnable.includes(script)) {
         return {

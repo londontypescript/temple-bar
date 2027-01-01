@@ -8,6 +8,20 @@
 // anything outside it that names one of the three tools is refused as
 // unreadable rather than guessed at. See
 // docs/adr/0015-every-package-checked-and-guarded.md.
+//
+// A script that hands off to a pnpm workspace run, turbo or nx is refused
+// too: what then runs is in other packages, where the gate doesn't follow.
+
+import {
+  ASSIGNMENT,
+  handOffs,
+  referenced,
+  scriptText,
+  splitWords,
+  type HandOff,
+  type Scripts,
+  type Word,
+} from "./lint-script.ts";
 
 const TOOLS = ["eslint", "oxlint", "biome"] as const;
 export type LintTool = (typeof TOOLS)[number];
@@ -41,9 +55,9 @@ export type LintFinding =
       readonly kind: "too-deep";
       readonly tool: LintTool;
       readonly chain: readonly string[];
-    };
-
-type Scripts = Readonly<Record<string, unknown>>;
+    }
+  /** A command hands the linting to something the gate can't follow. */
+  | ({ readonly kind: "hand-off" } & HandOff);
 
 /** One command of the script, and the script it came from. */
 interface Piece {
@@ -51,39 +65,8 @@ interface Piece {
   readonly from: string;
 }
 
-interface Word {
-  /** As written, quotes included: an assignment is only one unquoted. */
-  readonly raw: string;
-  /** With its quotes removed, as the command receives it. */
-  readonly value: string;
-}
-
 function namedTools(text: string): LintTool[] {
   return TOOLS.filter((tool) => text.includes(tool));
-}
-
-function scriptText(scripts: Scripts, name: string): string | undefined {
-  const text = Object.hasOwn(scripts, name) ? scripts[name] : undefined;
-  return typeof text === "string" ? text : undefined;
-}
-
-/** The script a command runs when it is exactly `pnpm run X`, `pnpm X` or
- * `npm run X` and X is a script in the same package, its words read as
- * anywhere else. One holding a character the grammar never reads (a
- * trailing line break, say) is still matched by its words, so that what it
- * runs is read too; `expand` keeps it, to be refused. */
-function referenced(text: string, scripts: Scripts): string | undefined {
-  const words = splitWords(text, /\s/)?.map((word) => word.value) ?? [];
-  const [first, second, third] = words;
-  let name: string | undefined;
-  if (words.length === 3 && (first === "pnpm" || first === "npm")) {
-    name = second === "run" ? third : undefined;
-  } else if (words.length === 2 && first === "pnpm" && second !== "run") {
-    name = second;
-  }
-  return name !== undefined && scriptText(scripts, name) !== undefined
-    ? name
-    : undefined;
 }
 
 function piecesOf(text: string, from: string): Piece[] {
@@ -165,50 +148,6 @@ function wordsOf(text: string): Word[] | string {
   }
   return splitWords(text, /[ \t]/) ?? "it has an unclosed quote";
 }
-
-/** `text` split into words at each `separator` outside quotes, the quotes
- * removed from each word's value; undefined when a quote is left open. */
-function splitWords(text: string, separator: RegExp): Word[] | undefined {
-  const words: Word[] = [];
-  let raw = "";
-  let value = "";
-  let started = false;
-  let quote: string | undefined;
-  for (const char of text) {
-    if (quote !== undefined) {
-      raw += char;
-      if (char === quote) {
-        quote = undefined;
-      } else {
-        value += char;
-      }
-    } else if (separator.test(char)) {
-      if (started) {
-        words.push({ raw, value });
-      }
-      raw = "";
-      value = "";
-      started = false;
-    } else {
-      raw += char;
-      started = true;
-      if (char === "'" || char === '"') {
-        quote = char;
-      } else {
-        value += char;
-      }
-    }
-  }
-  if (quote !== undefined) {
-    return undefined;
-  }
-  if (started) {
-    words.push({ raw, value });
-  }
-  return words;
-}
-
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 function toolOf(word: string | undefined): LintTool | undefined {
   return TOOLS.find(
@@ -308,8 +247,9 @@ function commandFinding(
 
 /**
  * What lets warnings pass in the package's `lint` script (`name`), given
- * its scripts: empty when nothing does, or when the script calls none of
- * ESLint, oxlint and Biome.
+ * its scripts, or what hides whether it does: empty when nothing does, or
+ * when the script calls none of ESLint, oxlint and Biome and hands off to
+ * nothing the gate can't follow.
  */
 export function lintScriptFindings(
   scripts: Scripts,
@@ -318,6 +258,11 @@ export function lintScriptFindings(
   const text = scriptText(scripts, name);
   if (text === undefined) {
     return [];
+  }
+  // Before the tools are looked for: a hand-off usually names none of them.
+  const unfollowed = handOffs(scripts, name);
+  if (unfollowed.length > 0) {
+    return unfollowed.map((handOff) => ({ kind: "hand-off", ...handOff }));
   }
   const pieces = expand(scripts, name, text);
   // The script's own commands that run another script were read in place

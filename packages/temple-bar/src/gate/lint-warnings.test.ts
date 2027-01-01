@@ -8,7 +8,7 @@ import test from "node:test";
 import { formatLintFindings } from "./lint-message.ts";
 import { lintScriptFindings, type LintFinding } from "./lint-warnings.ts";
 
-type Verdict = "pass" | "no-flag" | "unreadable" | "too-deep";
+type Verdict = "pass" | LintFinding["kind"];
 
 function verdict(findings: readonly LintFinding[]): Verdict {
   const [first] = findings;
@@ -157,7 +157,6 @@ void test("lintScriptFindings: anything outside the grammar that names a tool ca
     "eslint 'a&&b' --max-warnings 0",
     "biome format --error-on-warnings",
     "biome --error-on-warnings",
-    "pnpm --filter a exec eslint . --max-warnings 0",
     "npx --no-install eslint . --max-warnings 0",
     "cross-env-shell eslint . --max-warnings 0",
     "pnpm exec -c eslint . --max-warnings 0",
@@ -181,8 +180,7 @@ void test("lintScriptFindings: anything outside the grammar that names a tool ca
 
 void test("lintScriptFindings: a script that names no tool is the project's own, however it is written", () => {
   for (const lint of [
-    "turbo run lint",
-    "nx run-many -t lint; go vet ./...",
+    "golangci-lint run; go vet ./...",
     "cargo clippy -- -D warnings | tee out.txt",
     "next lint",
     "pnpm run lint:rs",
