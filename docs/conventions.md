@@ -43,8 +43,11 @@ AGENTS.md; this file is about the code.
 
 - **Lint warnings fail the check.** The gate requires the appropriate flag
   when a `lint` script runs ESLint, oxlint or Biome: `--max-warnings 0`,
-  `--deny-warnings` or `--error-on-warnings`. For other linters, the project
-  sets the rule in its own scripts.
+  `--deny-warnings` or `--error-on-warnings`. It also fails one that hands
+  off to a workspace run or task runner it can't follow (`pnpm -r`,
+  `pnpm --filter`, turbo, nx): call the linter directly in each package
+  instead. For other linters, or a wrapper such as `node scripts/lint.mjs`,
+  the project sets the rule in its own scripts.
 - **Regexes in tests.** The gate checks `.test` and `.spec` files and files
   under `__tests__/`, `testing/` and `e2e/`. It fails regexes that delete
   markup tags and `RegExp` arguments it cannot establish are fixed text, a
