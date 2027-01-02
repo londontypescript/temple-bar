@@ -224,7 +224,7 @@ void test("the scan reads the real refusal messages, not an empty set", () => {
     /refusing to move local/,
     /Not a git repository/,
     /the default branch's ruleset is missing or weakened/,
-    /could not read the checks on/,
+    /could not read the statuses on/,
   ]) {
     assert.ok(
       all.some((text) => expected.test(text)),

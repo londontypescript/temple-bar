@@ -355,6 +355,22 @@ for (const [what, expected, ...history] of [
   });
 }
 
+void test("jobs sharing a name: a failure in a run that failed isn't cleared by the others, nor by a newer skip", () => {
+  // A matrix of three, skipped whole in two attempts and run in the third:
+  // the newest two of the five results are successes.
+  const runs = ["skipped", "skipped", "failure", "success", "success"].map(
+    (conclusion, i) => checkRun(i + 1, 1, "completed", conclusion),
+  );
+  const workflowRuns = [
+    workflowRun(10, 1, "completed", { attempt: 3, conclusion: "failure" }),
+    workflowRun(11, 2, "completed"),
+  ];
+  const skipped = checkRun(6, 2, "completed", "skipped");
+  assert.deepEqual(outcome([...runs, skipped], workflowRuns), [
+    [TITLE, "failed", "failure"],
+  ]);
+});
+
 void test("jobs sharing a name on a first attempt: a failure counts while the other job is still going", () => {
   const runs = [
     checkRun(1, 1, "completed", "failure"),

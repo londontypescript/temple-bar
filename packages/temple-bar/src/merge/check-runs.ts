@@ -115,9 +115,11 @@ function attemptResults(
   const failure = rows.findIndex((row) =>
     ["failed", "cancelled"].includes(worstOf([row]).outcome),
   );
-  // With fewer rows than attempts, any of them could be in the newest.
+  // With fewer rows than attempts, any of them could be in the newest. And
+  // when the run didn't pass, the newest failure may be in its newest attempt,
+  // listed before the other jobs of its name.
   const needed =
-    failure === -1 || rows.length < run.attempt
+    failure === -1 || rows.length < run.attempt || run.conclusion !== "success"
       ? rows.length
       : Math.max(failure, Math.ceil(rows.length / run.attempt));
   const newest = worstOf(rows.slice(0, needed));
