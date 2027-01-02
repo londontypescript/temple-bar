@@ -104,14 +104,16 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
   if (joined.startsWith("issue list")) {
     answer("0");
   }
-  if (joined.includes("/dependency-graph/compare/")) {
+  // Both answers below are whole pages, which only the filter "." prints.
+  const whole = after("--jq") === ".";
+  if (whole && joined.includes("/dependency-graph/compare/")) {
     // GitHub answers a comparison with a commit it doesn't know with an
     // empty list.
     const head = git("rev-parse", "refs/heads/" + branch);
     const exact = git("merge-base", "refs/heads/main", head) + "..." + head;
     answer((joined.includes("/" + exact + " ") && process.env.FAKE_GH_ADDED) || "[]");
   }
-  if (joined.includes("/dependabot/alerts?state=open&")) {
+  if (whole && joined.includes("/dependabot/alerts?state=open&")) {
     const open = process.env.FAKE_GH_ALERTS;
     if (open === "off") {
       process.stderr.write("gh: Dependabot alerts are disabled for this repository. (HTTP 403)\\n");

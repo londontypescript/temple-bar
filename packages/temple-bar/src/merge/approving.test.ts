@@ -254,7 +254,7 @@ void test("a changed lockfile is mentioned, with what the list leaves out", () =
   );
   assert.deepEqual(lines.slice(3), [
     "  dependencies: none added, removed or changed in major version",
-    "    pnpm-lock.yaml changed too; versions within existing ranges and indirect dependencies aren't listed",
+    "    pnpm-lock.yaml changed too; of indirect dependencies and versions within existing ranges, only the vulnerable ones GitHub reports are listed, below",
     "  incidents: 1 open issue labelled incident",
   ]);
 });
@@ -265,6 +265,37 @@ void test("Dependabot's lines sit between the dependencies and the incidents", (
     "  dependencies: none added, removed or changed in major version",
     ...dependabot,
     "  incidents: 0 open issues labelled incident",
+  ]);
+});
+
+void test("file names, package names and versions can't forge a line, and are matched as they are", () => {
+  const esc = String.fromCodePoint(0x1b);
+  const dir = `a\nmerge: ${esc}[31mb`;
+  const shown = "a merge: [31mb";
+  const files = ["AGENTS.md", "tsconfig.json", "pnpm-lock.yaml"];
+  const lines = approvingSection(
+    3,
+    changes(
+      files.map((file) => `${dir}/${file}`),
+      [
+        {
+          path: `${dir}/package.json`,
+          before: undefined,
+          after: { dependencies: { [dir]: dir } },
+        },
+      ],
+    ),
+    [],
+    0,
+  );
+  assert.deepEqual(lines.slice(1, -1), [
+    "  maintainer's yes: needed for 1 change",
+    `    changes ${shown}/AGENTS.md`,
+    "  machinery: 1 change to how this repository is checked",
+    `    ${shown}/tsconfig.json (TypeScript config)`,
+    "  dependencies: 1 change",
+    `    added ${shown} ${shown} in ${shown}`,
+    `    ${shown}/pnpm-lock.yaml changed too; of indirect dependencies and versions within existing ranges, only the vulnerable ones GitHub reports are listed, below`,
   ]);
 });
 

@@ -148,8 +148,8 @@ void test("a package at two vulnerable versions, or in two manifests, keeps each
   });
   assert.deepEqual(lines, [
     "vulnerable dependencies added: 3, which merge doesn't refuse",
-    LODASH_LINE,
     "  lodash 3.0.0 in pnpm-lock.yaml: critical GHSA-old",
+    LODASH_LINE,
     "  lodash 3.0.0 in packages/a/pnpm-lock.yaml: low GHSA-nested",
     NONE_OPEN,
   ]);
@@ -173,6 +173,38 @@ void test("reads every page, and cuts a long list by entry with a count", async 
       .map((_, i) => `  p${String(i)} in pnpm-lock.yaml: low GHSA-many`),
     "  and 2 more, not shown",
   ]);
+});
+
+void test("the worst come first, before a long list is cut, in GitHub's order within one severity", async () => {
+  const severities = ["odd", "low", "medium", "critical", "low", "high"];
+  const ranked = severities.map((severity, i) =>
+    alert(`p${String(i)}`, severity, "GHSA-x"),
+  );
+  const mild = Array.from({ length: 10 }, () => alert("mild", "low", "GHSA-x"));
+  const lines = await merged({
+    dependencyComparison: pages([
+      change("a", "1.0.0", [advisory("low", "GHSA-a")]),
+      change("b", "1.0.0", [advisory("moderate", "GHSA-b")]),
+      change("c", "1.0.0", [
+        advisory("low", "GHSA-c"),
+        advisory("critical", "GHSA-d"),
+      ]),
+    ]),
+    dependabotAlerts: pages(ranked),
+  });
+  const names = lines.map((line) => line.trim().split(" ")[0]);
+  assert.deepEqual(names.slice(1, 4), ["c", "b", "a"]);
+  assert.deepEqual(names.slice(5), ["p3", "p5", "p2", "p1", "p4", "p0"]);
+  assert.equal(
+    lines[1],
+    "  c 1.0.0 in pnpm-lock.yaml: low GHSA-c, critical GHSA-d",
+  );
+
+  const cut = await merged({
+    dependabotAlerts: pages(mild, ranked.slice(3, 4)),
+  });
+  assert.match(cut[2] ?? "", /p3 in pnpm-lock\.yaml: critical/);
+  assert.equal(cut.at(-1), "  and 1 more, not shown");
 });
 
 void test("names, paths and error lines from GitHub stay on one line, without control or formatting characters", async () => {
@@ -229,7 +261,7 @@ void test("alerts that are off are said to be off, and being refused for another
 
 const BROKEN: readonly [string, GhResult, string][] = [
   ["a reply that isn't JSON", { ...pages(), stdout: "<html>\n" }, "JSON"],
-  ["no reply at all", pages(), "has no list"],
+  ["no reply at all", pages(), "GitHub's answer is empty"],
   ["a reply that isn't a list", pages({}), "has a page"],
   ["a second page that isn't a list", pages([], {}), "has a page"],
   ["[null]", pages([null]), "has an entry"],

@@ -15,6 +15,25 @@ import { describeGhFailure, oneLine } from "./github.ts";
  * which would push the rest of the section out of sight. */
 const MOST_SHOWN = 10;
 
+/** Worst first. GitHub says "moderate" for an advisory in a comparison and
+ * "medium" for one in an alert. Any other word goes last. */
+const SEVERITY_ORDER: ReadonlyMap<string, number> = new Map([
+  ["critical", 0],
+  ["high", 1],
+  ["moderate", 2],
+  ["medium", 2],
+  ["low", 3],
+]);
+
+interface Entry {
+  readonly order: number;
+  readonly text: string;
+}
+
+function orderOf(severity: string): number {
+  return SEVERITY_ORDER.get(severity) ?? SEVERITY_ORDER.size;
+}
+
 /** GitHub's refusal when a repository has alerts off. Being refused for
  * another reason is a 403 as well, so only the message tells them apart. */
 const ALERTS_OFF =
@@ -53,7 +72,7 @@ function itemsOf(result: GhResult): unknown[] {
   }
   const pages = result.stdout.split("\n").filter((line) => line.trim() !== "");
   if (pages.length === 0) {
-    unexpected("no list");
+    throw new Error("GitHub's answer is empty");
   }
   return pages.flatMap((line) => {
     const page: unknown = JSON.parse(line);
@@ -62,8 +81,9 @@ function itemsOf(result: GhResult): unknown[] {
 }
 
 /** One added package at one version in one manifest, with all of its
- * advisories; undefined for a package that has none or is being removed. */
-function addedEntry(item: unknown): string | undefined {
+ * advisories, placed by the worst of them; undefined for a package that has
+ * none or is being removed. */
+function addedEntry(item: unknown): Entry | undefined {
   const change = record(item);
   if (change.change_type === "removed") {
     return undefined;
@@ -76,33 +96,47 @@ function addedEntry(item: unknown): string | undefined {
   }
   const advisories = change.vulnerabilities.map((value: unknown) => {
     const advisory = record(value);
-    return `${words(advisory.severity)} ${words(advisory.advisory_ghsa_id)}`;
+    const severity = words(advisory.severity);
+    const text = `${severity} ${words(advisory.advisory_ghsa_id)}`;
+    return { order: orderOf(severity), text };
   });
   return advisories.length === 0
     ? undefined
-    : `${words(change.name)} ${words(change.version)} in ${words(change.manifest)}: ${advisories.join(", ")}`;
+    : {
+        order: Math.min(...advisories.map(({ order }) => order)),
+        text: `${words(change.name)} ${words(change.version)} in ${words(change.manifest)}: ${advisories.map(({ text }) => text).join(", ")}`,
+      };
 }
 
 /** One open alert: GitHub opens one for each advisory on a package in a
  * manifest. */
-function alertEntry(item: unknown): string {
+function alertEntry(item: unknown): Entry {
   const alert = record(item);
   const dependency = record(alert.dependency);
   const advisory = record(alert.security_advisory);
-  return `${words(record(dependency.package).name)} in ${words(dependency.manifest_path)}: ${words(advisory.severity)} ${words(advisory.ghsa_id)}`;
+  const severity = words(advisory.severity);
+  return {
+    order: orderOf(severity),
+    text: `${words(record(dependency.package).name)} in ${words(dependency.manifest_path)}: ${severity} ${words(advisory.ghsa_id)}`,
+  };
 }
 
-/** A read's lines. An empty list is only what GitHub reported: it answers a
+/** A read's lines, the worst first so that cutting a long list never hides a
+ * severe entry behind milder ones. An empty list is only what GitHub reported: it answers a
  * comparison with an empty list too when alerts are off, or when it doesn't
  * know one of the commits. */
-function listed(label: string, entries: readonly string[]): string[] {
+function listed(label: string, entries: readonly Entry[]): string[] {
   if (entries.length === 0) {
     return [`  ${label}: GitHub reported none`];
   }
   const left = entries.length - MOST_SHOWN;
   return [
     `  ${label}: ${String(entries.length)}, which merge doesn't refuse`,
-    ...entries.slice(0, MOST_SHOWN).map((entry) => `    ${entry}`),
+    // Sorting is stable, so GitHub's order holds within one severity.
+    ...entries
+      .toSorted((a, b) => a.order - b.order)
+      .slice(0, MOST_SHOWN)
+      .map(({ text }) => `    ${text}`),
     ...(left > 0 ? [`    and ${String(left)} more, not shown`] : []),
   ];
 }
