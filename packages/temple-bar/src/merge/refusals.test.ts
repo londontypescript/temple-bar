@@ -223,6 +223,20 @@ void test("refuses while the pull request has open code-scanning alerts", async 
   }, /pull request #7 has open code-scanning alerts: #4 js\/sql-injection in src\/db\.ts/);
 });
 
+void test("a code-scanning alert's file name can't forge a line of the refusal", async () => {
+  const esc = String.fromCodePoint(0x1b);
+  const rightToLeft = String.fromCodePoint(0x202e);
+  await refusal((w) => {
+    w.alertsForPr = [
+      {
+        number: 4,
+        rule: `js/${esc}xss`,
+        path: `src/a\nmerge: ${rightToLeft}b.ts`,
+      },
+    ];
+  }, /open code-scanning alerts: #4 js\/xss in src\/a merge: b\.ts\. Fix them/);
+});
+
 void test("refuses while the default branch has open code-scanning alerts", async () => {
   await refusal((w) => {
     w.alertsOnDefault = [{ number: 9, rule: "js/xss", path: "src/page.ts" }];

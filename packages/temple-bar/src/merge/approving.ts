@@ -1,6 +1,6 @@
 // "What you are approving": a short section merge prints before it waits
 // for checks, so whoever is asked to approve the merge sees what the code
-// diff hides. Four things, each shown even when there is nothing, so "none"
+// diff hides. Five things, each shown even when there is nothing, so "none"
 // is a statement rather than a missing line:
 //
 //   - the maintainer's yes: each change that needs it (see approval.ts),
@@ -14,6 +14,8 @@
 //   - dependencies: packages added, removed, or moved to a new major
 //     version, from each package.json the pull request touches. Agents are
 //     best reviewed by the libraries they pull in.
+//   - Dependabot: the vulnerable packages the pull request adds, and the
+//     alerts open on the repository (see dependabot.ts).
 //   - incidents: how many open issues are labelled incident, which the
 //     rules ask for with every merge request.
 
@@ -182,11 +184,13 @@ function counted(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** The section's lines, without the "merge: " prefix. `incidents` is
- * undefined when GitHub couldn't be asked. */
+/** The section's lines, without the "merge: " prefix. `dependabot` is
+ * what GitHub says of vulnerable dependencies, already in lines;
+ * `incidents` is undefined when GitHub couldn't be asked. */
 export function approvingSection(
   prNumber: number,
   changes: PullRequestChanges,
+  dependabot: readonly string[],
   incidents: number | undefined,
 ): string[] {
   const lines = [`what you are approving in #${String(prNumber)}:`];
@@ -224,6 +228,7 @@ export function approvingSection(
   }
 
   lines.push(
+    ...dependabot,
     incidents === undefined
       ? "  incidents: could not count the open issues labelled incident"
       : `  incidents: ${counted(incidents, "open issue", "open issues")} labelled incident`,

@@ -17,6 +17,7 @@ import {
   reasonsForMaintainerApproval,
 } from "./approval.ts";
 import { approvingSection } from "./approving.ts";
+import { dependabotLines } from "./dependabot.ts";
 import {
   countOpenIncidents,
   readPullRequest,
@@ -232,8 +233,13 @@ async function mergeAndReport(
   const changes = await readChanges(ctx, base, sha, root);
   // Printed before any refusal for the maintainer's yes, so the request
   // for that yes can carry it.
-  const incidents = await countOpenIncidents(ctx, root);
-  for (const line of approvingSection(options.prNumber, changes, incidents)) {
+  const section = approvingSection(
+    options.prNumber,
+    changes,
+    await dependabotLines(ctx, repository.nameWithOwner, base, sha, root),
+    await countOpenIncidents(ctx, root),
+  );
+  for (const line of section) {
     ctx.stdout.write(`merge: ${line}\n`);
   }
   // Bypass merges already on the default branch, listed for the maintainer

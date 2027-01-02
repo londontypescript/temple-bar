@@ -179,9 +179,13 @@ export interface Alert {
   readonly path: string;
 }
 
+/** The alerts in a phrase. A pull request chooses its own file names. */
 export function describeAlerts(alerts: readonly Alert[]): string {
   return alerts
-    .map((alert) => `#${String(alert.number)} ${alert.rule} in ${alert.path}`)
+    .map(
+      ({ number, rule, path }) =>
+        `#${String(number)} ${oneLine(rule)} in ${oneLine(path)}`,
+    )
     .join(", ");
 }
 
