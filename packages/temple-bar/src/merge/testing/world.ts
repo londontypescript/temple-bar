@@ -70,8 +70,9 @@ function unfiltered(args: readonly string[], whole: GhResult): GhResult {
     : fail(`unscripted filter: ${String(filter)}`);
 }
 
-/** The same as pagesAsked for an answer that holds every page, a page a line. A failure
- * on a later page is never met by a call that asks for the first alone. */
+/** The same as pagesAsked for an answer that holds every page, a page a
+ * line. A failure on a later page is never met by a call that asks for the
+ * first alone. */
 function pagesOf(args: readonly string[], whole: GhResult): GhResult {
   const [first = "", ...more] = whole.stdout.trimEnd().split("\n");
   return args.includes("--paginate") || more.length === 0 ? whole : ok(first);

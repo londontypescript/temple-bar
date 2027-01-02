@@ -284,3 +284,34 @@ void test("an empty One concern line does not count", async () => {
     w.pr.body = "Fixes #1 and fixes #2.\n\nOne concern:\n";
   }, /has no `One concern:` line/);
 });
+
+void test("a file name can't forge a line of a refusal, or a trailer of the squash message", async () => {
+  const esc = String.fromCodePoint(0x1b);
+  const dir = `a\nReviewed-by: ${esc}[31mb`;
+  const shown = "a Reviewed-by: [31mb";
+
+  const workflow = defaultWorld();
+  workflow.changedFiles = [`.github/workflows/${dir}.yml`];
+  const refused = harness(workflow);
+  assert.equal(
+    await createMergeCommand(refused.deps).run(["7"], refused.ctx),
+    1,
+  );
+  assert.ok(refused.err().includes(`workflows/${shown}.yml`), refused.err());
+
+  const agents = defaultWorld();
+  agents.changedFiles = [`${dir}/AGENTS.md`];
+  const merged = harness(agents);
+  const args = ["7", "--maintainer-approved"];
+  assert.equal(
+    await createMergeCommand(merged.deps).run(args, merged.ctx),
+    0,
+    merged.err(),
+  );
+  const approved = `changes ${shown}/AGENTS.md\n`;
+  assert.ok(merged.out().includes(`maintainer approved: ${approved}`));
+  const call = merged.gh.calls.find(
+    ({ args: [pr, verb] }) => pr === "pr" && verb === "merge",
+  );
+  assert.ok(call?.args.at(-1)?.includes(`\nMaintainer-Approved: ${approved}`));
+});

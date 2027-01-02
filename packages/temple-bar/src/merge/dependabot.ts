@@ -122,9 +122,9 @@ function alertEntry(item: unknown): Entry {
 }
 
 /** A read's lines, the worst first so that cutting a long list never hides a
- * severe entry behind milder ones. An empty list is only what GitHub reported: it answers a
- * comparison with an empty list too when alerts are off, or when it doesn't
- * know one of the commits. */
+ * severe entry behind milder ones. An empty list is only what GitHub
+ * reported: it answers a comparison with an empty list too when alerts are
+ * off, or when it doesn't know one of the commits. */
 function listed(label: string, entries: readonly Entry[]): string[] {
   if (entries.length === 0) {
     return [`  ${label}: GitHub reported none`];
