@@ -5,6 +5,7 @@
 // `pnpm exec temple-bar merge` it has no such pnpm and refuses; started by
 // the root `merge` script setup writes, as `pnpm merge <N>` from the
 // default-branch checkout, the gate lists both packages and the merge lands.
+// A workflow run that couldn't start, beside green checks, stops the merge.
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import {
   type PackedLauncher,
 } from "./support/launcher.ts";
 import {
+  pullRequestEnv,
   startMergeProject,
   succeed,
   type MergeProject,
@@ -171,5 +173,52 @@ void test(
         "m",
       ),
     );
+  },
+);
+
+void test(
+  "workspace merge: a workflow run that couldn't start refuses the merge, though every check is green",
+  { timeout: 600_000 },
+  async () => {
+    const worktree = path.join(folder(), "wt-z");
+    const branch = "feat/z";
+    await ok("git", ["fetch", "-q", "origin"]);
+    const start = ["add", "-q", "-b", branch, worktree, "origin/main"];
+    await ok("git", ["worktree", ...start]);
+    writeFileSync(path.join(worktree, "z.md"), "# Z\n");
+    await ok("git", ["add", "z.md"], worktree);
+    await ok("git", ["commit", "-q", "-m", "docs: add z"], worktree);
+    await ok("pnpm", ["ready"], worktree);
+    await ok("git", ["push", "-q", "-u", "origin", branch], worktree);
+    const main = await ok("git", ["rev-parse", "origin/main"]);
+
+    const options = pullRequestEnv(inProject(), folder(), {
+      number: 8,
+      branch,
+      title: "docs: add z",
+    });
+    const file = ".github/workflows/broken.yml";
+    const refused = await run("pnpm", ["merge", "8"], {
+      ...options,
+      env: { ...options.env, FAKE_GH_NO_START: file },
+    });
+    assert.equal(refused.code, 1, describe(refused));
+    assert.ok(
+      refused.stderr.includes(
+        `: ${file} (failure)\n   workflow run "${file}" on pull_request, https://github.com/acme/widgets/actions/runs/102. It made no check`,
+      ),
+      describe(refused),
+    );
+    assert.match(
+      refused.stderr,
+      /^merge: refused: workflow runs failed on .*\n.*: push a new commit\.$/m,
+    );
+    const originMain = ["--git-dir", inProject().origin, "rev-parse", "main"];
+    assert.equal(await ok("git", originMain), main, "nothing merged");
+
+    // The same pull request merges without that run.
+    const merged = await run("pnpm", ["merge", "8"], options);
+    assert.equal(merged.code, 0, describe(merged));
+    assert.match(merged.stdout, /^merge: all 1 checks passed on /m);
   },
 );

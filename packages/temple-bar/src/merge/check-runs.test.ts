@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { newestRunPerCheck, type WorkflowRun } from "./check-runs.ts";
+import { decideChecks, type CheckRun } from "./check-runs.ts";
+import type { WorkflowRun } from "./workflow-runs.ts";
 
 // GitHub Actions' app id, as check runs report it.
 const ACTIONS = 15368;
@@ -16,28 +17,39 @@ function checkRun(
   id: number,
   suite: number,
   status: string,
-  conclusion: string | null,
-  startedAt = "2026-10-24T10:00:00Z",
-): Record<string, unknown> {
+  conclusion?: string,
+): CheckRun {
+  return { id, suite, app: ACTIONS, name: TITLE, status, conclusion };
+}
+
+/** A first attempt of the title workflow on a pull request. */
+function workflowRun(
+  id: number,
+  suite: number,
+  status: string,
+  more: Partial<WorkflowRun> = {},
+): WorkflowRun {
   return {
-    name: TITLE,
-    status,
-    conclusion,
     id,
-    started_at: startedAt,
     suite,
-    app: ACTIONS,
+    workflow: WORKFLOW,
+    name: "title",
+    event: "pull_request",
+    attempt: 1,
+    status,
+    conclusion: status === "completed" ? "success" : undefined,
+    ...more,
   };
 }
 
 function outcome(
-  runs: readonly Record<string, unknown>[],
+  checkRuns: readonly CheckRun[],
   workflowRuns: readonly WorkflowRun[],
 ): unknown[][] {
-  return newestRunPerCheck(runs, workflowRuns).map((r) => [
-    r.name,
-    r.status,
-    r.conclusion,
+  return decideChecks(checkRuns, workflowRuns).map((check) => [
+    check.name,
+    check.state,
+    check.detail,
   ]);
 }
 
@@ -48,29 +60,26 @@ void test("a newer workflow run that hasn't made the check's run yet keeps the c
   // sees the cancelled run alone.
   const runs = [checkRun(120919572397, 1, "completed", "cancelled")];
   const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40110011804, status: "completed" },
-    { suite: 2, workflow: WORKFLOW, run: 40110024834, status: "pending" },
-  ];
-  assert.deepEqual(outcome(runs, workflowRuns), [[TITLE, "pending", null]]);
-});
-
-void test("a run cancelled in an older workflow run doesn't count, even when it reports a later start", () => {
-  // The shape the issue first guessed: the cancelled run reports a later
-  // start than its replacement. On real GitHub it reported an earlier one,
-  // but a queued run reports its creation time and resets it when it leaves
-  // the queue, so start times can't be trusted either way. Ordering by
-  // workflow run gets this right whatever the times say.
-  const runs = [
-    checkRun(120918405226, 2, "completed", "success", "2026-10-24T10:00:33Z"),
-    checkRun(120918275598, 1, "completed", "cancelled", "2026-10-24T10:00:40Z"),
-  ];
-  const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40109572401, status: "completed" },
-    { suite: 2, workflow: WORKFLOW, run: 40109616026, status: "completed" },
+    workflowRun(40110011804, 1, "completed"),
+    workflowRun(40110024834, 2, "pending"),
   ];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "success"],
+    [TITLE, "pending", "pending"],
   ]);
+});
+
+void test("a run cancelled in an older workflow run doesn't count", () => {
+  // Start times play no part: a queued run reports its creation time and
+  // resets it when it leaves the queue, so they can be in either order.
+  const runs = [
+    checkRun(120918405226, 2, "completed", "success"),
+    checkRun(120918275598, 1, "completed", "cancelled"),
+  ];
+  const workflowRuns = [
+    workflowRun(40109572401, 1, "completed"),
+    workflowRun(40109616026, 2, "completed"),
+  ];
+  assert.deepEqual(outcome(runs, workflowRuns), [[TITLE, "passed", "success"]]);
 });
 
 void test("a re-run's later attempt counts over its first", () => {
@@ -81,11 +90,9 @@ void test("a re-run's later attempt counts over its first", () => {
     checkRun(113161302643, 1, "completed", "cancelled"),
   ];
   const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 37731467421, status: "completed" },
+    workflowRun(37731467421, 1, "completed", { attempt: 2 }),
   ];
-  assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "success"],
-  ]);
+  assert.deepEqual(outcome(runs, workflowRuns), [[TITLE, "passed", "success"]]);
 });
 
 void test("a re-run of an older workflow run doesn't replace the newer workflow run's run", () => {
@@ -95,14 +102,13 @@ void test("a re-run of an older workflow run doesn't replace the newer workflow 
   const runs = [
     checkRun(120918405226, 2, "completed", "success"),
     checkRun(120918676092, 1, "completed", "failure"),
+    checkRun(120918275598, 1, "completed", "cancelled"),
   ];
   const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40109572401, status: "completed" },
-    { suite: 2, workflow: WORKFLOW, run: 40109616026, status: "completed" },
+    workflowRun(40109572401, 1, "completed", { attempt: 2 }),
+    workflowRun(40109616026, 2, "completed"),
   ];
-  assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "success"],
-  ]);
+  assert.deepEqual(outcome(runs, workflowRuns), [[TITLE, "passed", "success"]]);
 });
 
 void test("a later Actions run whose workflow run isn't listed yet keeps a check of its name pending", () => {
@@ -110,15 +116,13 @@ void test("a later Actions run whose workflow run isn't listed yet keeps a check
   // listed the workflow run that made it.
   const runs = [
     checkRun(120918275598, 1, "completed", "cancelled"),
-    checkRun(120918405226, 2, "queued", null),
+    checkRun(120918405226, 2, "queued"),
   ];
-  const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40109572401, status: "completed" },
-  ];
+  const workflowRuns = [workflowRun(40109572401, 1, "completed")];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "queued", null],
+    [TITLE, "pending", "queued"],
     // The unplaced run itself is still judged on its own, within its suite.
-    [TITLE, "queued", null],
+    [TITLE, "pending", "queued"],
   ]);
 });
 
@@ -127,12 +131,10 @@ void test("an unlisted Actions run that finished still only makes the check pend
     checkRun(120918275598, 1, "completed", "cancelled"),
     checkRun(120918405226, 2, "completed", "success"),
   ];
-  const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40109572401, status: "completed" },
-  ];
+  const workflowRuns = [workflowRun(40109572401, 1, "completed")];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "pending", null],
-    [TITLE, "completed", "success"],
+    [TITLE, "pending", "pending"],
+    [TITLE, "passed", "success"],
   ]);
 });
 
@@ -141,26 +143,22 @@ void test("an unlisted Actions run older than the check's newest run changes not
     checkRun(120918405226, 2, "completed", "cancelled"),
     checkRun(120918275598, 1, "completed", "success"),
   ];
-  const workflowRuns = [
-    { suite: 2, workflow: WORKFLOW, run: 40109616026, status: "completed" },
-  ];
+  const workflowRuns = [workflowRun(40109616026, 2, "completed")];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "cancelled"],
-    [TITLE, "completed", "success"],
+    [TITLE, "failed", "cancelled"],
+    [TITLE, "passed", "success"],
   ]);
 });
 
 void test("a later run from an app outside GitHub Actions doesn't hold a check back", () => {
   const runs = [
     checkRun(120918275598, 1, "completed", "cancelled"),
-    { ...checkRun(120918405226, 2, "queued", null), app: 999 },
+    { ...checkRun(120918405226, 2, "queued"), app: 999 },
   ];
-  const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40109572401, status: "completed" },
-  ];
+  const workflowRuns = [workflowRun(40109572401, 1, "completed")];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "cancelled"],
-    [TITLE, "queued", null],
+    [TITLE, "failed", "cancelled"],
+    [TITLE, "pending", "queued"],
   ]);
 });
 
@@ -169,22 +167,22 @@ void test("a newer workflow run that finished without the check changes nothing"
   // a run of this check.
   const runs = [checkRun(120919572397, 1, "completed", "cancelled")];
   const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40110011804, status: "completed" },
-    { suite: 2, workflow: WORKFLOW, run: 40110024834, status: "completed" },
+    workflowRun(40110011804, 1, "completed"),
+    workflowRun(40110024834, 2, "completed"),
   ];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "cancelled"],
+    [TITLE, "failed", "cancelled"],
   ]);
 });
 
 void test("a newer workflow run of a different workflow doesn't hold a check back", () => {
   const runs = [checkRun(120919572397, 1, "completed", "cancelled")];
   const workflowRuns = [
-    { suite: 1, workflow: WORKFLOW, run: 40110011804, status: "completed" },
-    { suite: 2, workflow: WORKFLOW + 1, run: 40110024834, status: "pending" },
+    workflowRun(40110011804, 1, "completed"),
+    workflowRun(40110024834, 2, "pending", { workflow: WORKFLOW + 1 }),
   ];
   assert.deepEqual(outcome(runs, workflowRuns), [
-    [TITLE, "completed", "cancelled"],
+    [TITLE, "failed", "cancelled"],
   ]);
 });
 
@@ -197,8 +195,8 @@ void test("unlisted runs in different check suites never replace each other", ()
     checkRun(120918405226, 2, "completed", "success"),
   ];
   assert.deepEqual(outcome(runs, []), [
-    [TITLE, "completed", "failure"],
-    [TITLE, "completed", "success"],
+    [TITLE, "failed", "failure"],
+    [TITLE, "passed", "success"],
   ]);
 });
 
@@ -207,5 +205,178 @@ void test("a re-run from an app outside GitHub Actions replaces its earlier run 
     { ...checkRun(120918275598, 1, "completed", "failure"), app: 999 },
     { ...checkRun(120918405226, 1, "completed", "success"), app: 999 },
   ];
-  assert.deepEqual(outcome(runs, []), [[TITLE, "completed", "success"]]);
+  assert.deepEqual(outcome(runs, []), [[TITLE, "passed", "success"]]);
+});
+
+void test("an outside app's old failure followed by its neutral result passes, as its newest result alone counts", () => {
+  const runs = [
+    { ...checkRun(1, 1, "completed", "failure"), app: 999 },
+    { ...checkRun(2, 1, "completed", "neutral"), app: 999 },
+  ];
+  assert.deepEqual(outcome(runs, []), [[TITLE, "passed", "neutral"]]);
+});
+
+void test("only the newest run of the workflow and event holds a check back", () => {
+  // Run 11 is still going, but run 12 has finished without this check, so
+  // nothing will replace the cancelled one.
+  const runs = [checkRun(1, 1, "completed", "cancelled")];
+  const workflowRuns = [
+    workflowRun(10, 1, "completed"),
+    workflowRun(11, 2, "in_progress"),
+    workflowRun(12, 3, "completed"),
+  ];
+  assert.deepEqual(outcome(runs, workflowRuns), [
+    [TITLE, "failed", "cancelled"],
+  ]);
+});
+
+for (const [failedOn, passedOn] of [
+  ["push", "pull_request"],
+  ["pull_request", "push"],
+] as const) {
+  void test(`a check that failed on ${failedOn} isn't cleared by a newer one that passed on ${passedOn}`, () => {
+    const runs = [
+      checkRun(1, 1, "completed", "failure"),
+      checkRun(2, 2, "completed", "success"),
+    ];
+    const workflowRuns = [
+      workflowRun(10, 1, "completed", { event: failedOn }),
+      workflowRun(11, 2, "completed", { event: passedOn }),
+    ];
+    assert.deepEqual(outcome(runs, workflowRuns), [
+      [TITLE, "failed", "failure"],
+      [TITLE, "passed", "success"],
+    ]);
+  });
+}
+
+void test("while a rerun is going, a check that still shows only its old result is pending", () => {
+  for (const old of ["failure", "success"]) {
+    assert.deepEqual(
+      outcome(
+        [checkRun(1, 1, "completed", old)],
+        [workflowRun(10, 1, "queued", { attempt: 2 })],
+      ),
+      [[TITLE, "pending", "queued"]],
+      old,
+    );
+  }
+});
+
+void test("a rerun that started after the workflow runs were read keeps the check pending", () => {
+  const runs = [
+    checkRun(1, 1, "completed", "failure"),
+    checkRun(2, 1, "in_progress"),
+  ];
+  assert.deepEqual(outcome(runs, [workflowRun(10, 1, "completed")]), [
+    [TITLE, "pending", "in_progress"],
+  ]);
+});
+
+void test("in an Actions suite whose run isn't listed, a job's failure isn't hidden by another of its name", () => {
+  const failed = checkRun(1, 1, "completed", "failure");
+  const passed = checkRun(2, 1, "completed", "success");
+  const other = [workflowRun(10, 2, "completed")];
+  for (const workflowRuns of [[], other]) {
+    assert.deepEqual(outcome([failed, passed], workflowRuns), [
+      [TITLE, "failed", "failure"],
+    ]);
+  }
+});
+
+const WORDS = { S: "success", F: "failure", K: "skipped", C: "cancelled" };
+// Three jobs of one name in four attempts. The one that failed was skipped
+// from then on, but the middle one of three equal shares is all successes.
+const TWELVE = "F S S K S S S S K K S S";
+// A matrix of three beside the job that failed. GitHub lists a matrix that is
+// skipped as a whole once, so the second attempt has more than half the rows.
+const MATRIX = "F K K S S S";
+
+// Jobs of one workflow run can share a name, and a check run doesn't say
+// which job or attempt it belongs to. Each run is its attempt number, which
+// can be behind, and its results in id order.
+for (const [what, expected, ...history] of [
+  ["one failed and the other passed after it", "failed", [1, "F S"]],
+  [
+    "a later run skips the one that failed and passes the other",
+    "failed",
+    [1, "F S"],
+    [1, "K S"],
+  ],
+  ["both pass in a rerun", "passed", [2, "F S S S"]],
+  ["a rerun skips the one that failed", "failed", [2, "F S K S"]],
+  ["a rerun cancels the other one", "failed", [2, "F S S C"]],
+  ["three jobs, attempt number right", "failed", [4, TWELVE]],
+  ["three jobs, attempt number behind", "failed", [3, TWELVE]],
+  [
+    "three jobs, attempt number behind, the failure in an earlier run",
+    "failed",
+    [1, "F S S"],
+    [3, TWELVE.replace("F", "S")],
+  ],
+  ["a matrix skipped at first, attempt number right", "failed", [2, MATRIX]],
+  ["a matrix skipped at first, attempt number behind", "failed", [1, MATRIX]],
+  ["a matrix skipped at first, then all pass", "passed", [2, "K F S S S S"]],
+  // Merge can't tell that the skipped one wasn't the job that failed.
+  ["a skip after the failure, then all pass", "failed", [2, "F K S S S S"]],
+  [
+    "a matrix skipped at first, the failure in an earlier run",
+    "failed",
+    [1, "F K"],
+    [2, MATRIX.replace("F", "K")],
+  ],
+  ["all pass, attempt number behind", "passed", [2, "F S S S S S"]],
+  ["uneven, all pass since the failure", "passed", [2, "F S S"]],
+  ["uneven, the failure in the newest share", "failed", [2, "S F S"]],
+  ["uneven, none failed", "passed", [2, "S S S"]],
+  ["fewer results than attempts, one failed", "failed", [3, "F S"]],
+] as const) {
+  void test(`jobs sharing a name: ${what}: ${expected}`, () => {
+    let id = 1;
+    const runs = history.flatMap(([, letters], run) =>
+      letters
+        .split(" ")
+        .map((letter) =>
+          checkRun(
+            id++,
+            run + 1,
+            "completed",
+            WORDS[letter as keyof typeof WORDS],
+          ),
+        ),
+    );
+    const workflowRuns = history.map(([attempt], run) =>
+      workflowRun(10 + run, run + 1, "completed", { attempt }),
+    );
+    const [check, ...others] = decideChecks(runs, workflowRuns);
+    assert.equal(check?.state, expected);
+    assert.equal(check.stuck, expected === "failed" ? "shared" : undefined);
+    assert.deepEqual(others, []);
+  });
+}
+
+void test("jobs sharing a name: a failure in a run that failed isn't cleared by the others, nor by a newer skip", () => {
+  // A matrix of three, skipped whole in two attempts and run in the third:
+  // the newest two of the five results are successes.
+  const runs = ["skipped", "skipped", "failure", "success", "success"].map(
+    (conclusion, i) => checkRun(i + 1, 1, "completed", conclusion),
+  );
+  const workflowRuns = [
+    workflowRun(10, 1, "completed", { attempt: 3, conclusion: "failure" }),
+    workflowRun(11, 2, "completed"),
+  ];
+  const skipped = checkRun(6, 2, "completed", "skipped");
+  assert.deepEqual(outcome([...runs, skipped], workflowRuns), [
+    [TITLE, "failed", "failure"],
+  ]);
+});
+
+void test("jobs sharing a name on a first attempt: a failure counts while the other job is still going", () => {
+  const runs = [
+    checkRun(1, 1, "completed", "failure"),
+    checkRun(2, 1, "in_progress"),
+  ];
+  assert.deepEqual(outcome(runs, [workflowRun(10, 1, "in_progress")]), [
+    [TITLE, "failed", "failure"],
+  ]);
 });

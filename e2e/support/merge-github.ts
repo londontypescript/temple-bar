@@ -61,8 +61,19 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
       isCrossRepository: false,
     }));
   }
+  // One line for each page, as gh prints merge's --jq filters.
+  const list = (items) => answer(JSON.stringify({ total: items.length, items }) + "\\n");
+  const ci = { workflow: 1, event: "pull_request", attempt: 1, status: "completed" };
+  const passed = { id: 101, suite: 11, name: "CI", ...ci, conclusion: "success" };
   if (joined.includes("/check-runs")) {
-    answer('{"name":"gate","status":"completed","conclusion":"success"}\\n');
+    list([{ id: 1, suite: 11, app: 15368, name: "gate", status: "completed", conclusion: "success" }]);
+  }
+  if (joined.includes("/actions/runs?")) {
+    // GitHub lists a run that couldn't start as failed, under its file's
+    // path, and it has no check.
+    const file = process.env.FAKE_GH_NO_START;
+    const noStart = { id: 102, suite: 12, name: file, ...ci, workflow: 2, conclusion: "failure" };
+    list(file ? [passed, noStart] : [passed]);
   }
   if (joined.startsWith("pr merge")) {
     const head = after("--match-head-commit");
@@ -93,7 +104,7 @@ if (path.basename(process.execPath).replace(/\\.exe$/i, "") === "gh") {
   if (joined.startsWith("issue list")) {
     answer("0");
   }
-  // Statuses, workflow runs, required checks, alerts and bypasses: none.
+  // Statuses, required checks, alerts and bypasses: none.
   answer("");
 }
 `;

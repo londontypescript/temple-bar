@@ -14,16 +14,77 @@ export const LOCAL_NEWER = "8".repeat(40);
 /** A commit the gate made in the branch's worktree while it ran. */
 export const GATE_COMMIT = "7".repeat(40);
 
-/** A check run as GitHub's API returns it. `id` and `started_at` tell
- * which of several runs with one name is the newest. */
+/** A check run as merge's query of GitHub's API prints it. What a test
+ * leaves out is filled in by `checkRunRow`. */
 export interface CheckRun {
   name: string;
   status: string;
   conclusion: string | null;
+  /** Higher for each new check run; its place in the list by default. */
   id?: number;
-  started_at?: string | null;
-  /** The check suite (one per workflow run) the run belongs to. */
+  /** The check suite (one per workflow run) the run belongs to; by default
+   * the default world's one workflow run's. */
   suite?: number;
+  /** GitHub Actions by default. */
+  app?: number;
+}
+
+/** A workflow run as merge's query prints it: by default the first attempt
+ * of workflow 10 on a pull request, finished and passed. */
+export interface WorkflowRun {
+  id: number;
+  suite: number;
+  workflow?: number;
+  name?: string;
+  event?: string;
+  attempt?: number;
+  status?: string;
+  conclusion?: string | null;
+}
+
+const ACTIONS = 15368;
+
+export function checkRunRow(run: CheckRun, index: number) {
+  return { id: index + 1, suite: 1, app: ACTIONS, ...run };
+}
+
+export function workflowRunRow(run: WorkflowRun) {
+  const defaults = { workflow: 10, name: "CI", event: "pull_request" };
+  const { status = "completed" } = run;
+  const conclusion = status === "completed" ? "success" : null;
+  return { ...defaults, attempt: 1, status, conclusion, ...run };
+}
+
+/** A list as gh prints it for merge's --jq filters: a line for each page of
+ * 100, each with the count of the whole list. An empty list is one page. */
+export function listPages(
+  rows: readonly object[],
+  total = rows.length,
+): string {
+  const pages = Math.max(1, Math.ceil(rows.length / 100));
+  return Array.from({ length: pages }, (_, page) =>
+    JSON.stringify({
+      total,
+      items: rows.slice(page * 100, (page + 1) * 100),
+    }),
+  ).join("\n");
+}
+
+/** What GitHub lists when it isn't asked for every attempt, as recorded for
+ * a job that failed and was skipped on the rerun: the newest check run of
+ * the name alone, so the failure is gone. */
+export function latestOnly<
+  T extends { id: number; suite: number; name: string },
+>(rows: readonly T[]): T[] {
+  return rows.filter(
+    (row) =>
+      !rows.some(
+        (other) =>
+          other.suite === row.suite &&
+          other.name === row.name &&
+          other.id > row.id,
+      ),
+  );
 }
 
 export interface World {
@@ -52,8 +113,8 @@ export interface World {
   worktrees: string;
   /** Check runs on each read; the last one repeats. */
   checkRuns: CheckRun[][];
-  /** Which workflow each check suite belongs to. */
-  workflowRuns: { suite: number; workflow: number }[];
+  /** Workflow runs on each read; the last one repeats. */
+  workflowRuns: WorkflowRun[][];
   statuses: { context: string; state: string }[];
   required: string[];
   alertsForPr: { number: number; rule: string; path: string }[] | "not-set-up";
@@ -102,7 +163,7 @@ export function defaultWorld(): World {
     dirty: false,
     worktrees: `worktree /wt/x\nHEAD ${HEAD}\nbranch refs/heads/feat/x\n`,
     checkRuns: [[{ name: "gate", status: "completed", conclusion: "success" }]],
-    workflowRuns: [],
+    workflowRuns: [[{ id: 100, suite: 1 }]],
     statuses: [],
     required: [],
     alertsForPr: [],

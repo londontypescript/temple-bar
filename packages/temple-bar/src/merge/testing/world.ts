@@ -20,11 +20,15 @@ import { fakeTreeReads } from "../../testing/git-trees.ts";
 import type { MergeDeps } from "../run.ts";
 import {
   BASE,
+  checkRunRow,
   GATE_COMMIT,
   HEAD,
+  latestOnly,
+  listPages,
   LOCAL_NEWER,
   MERGED_IN,
   REMOTE_NEWER,
+  workflowRunRow,
   type World,
 } from "./default-world.ts";
 
@@ -36,6 +40,7 @@ export {
   MERGED_IN,
   REMOTE_NEWER,
   type CheckRun,
+  type WorkflowRun,
   type World,
 } from "./default-world.ts";
 
@@ -49,6 +54,12 @@ function fail(stderr: string): GitResult & GhResult {
 
 function lines(items: readonly object[]): string {
   return items.map((item) => JSON.stringify(item)).join("\n");
+}
+
+/** A list as gh gives it: only its first page unless asked for them all. */
+function pagesAsked(args: readonly string[], rows: readonly object[]) {
+  const pages = listPages(rows);
+  return ok(args.includes("--paginate") ? pages : pages.split("\n")[0]);
 }
 
 export interface Harness {
@@ -78,6 +89,7 @@ export function harness(world: World): Harness {
   let merged = false;
   let prReads = 0;
   let checkReads = 0;
+  let workflowRunReads = 0;
   let mergeRequests = 0;
   let tip = world.localTip;
   let gated = false;
@@ -225,13 +237,18 @@ export function harness(world: World): Harness {
       );
     }
     if (joined.includes("/check-runs")) {
-      const runs =
-        world.checkRuns[Math.min(checkReads, world.checkRuns.length - 1)] ?? [];
+      const rows = (world.checkRuns[checkReads] ?? world.checkRuns.at(-1))?.map(
+        checkRunRow,
+      );
       checkReads++;
-      return ok(lines(runs));
+      const all = joined.includes("filter=all");
+      return pagesAsked(args, all ? (rows ?? []) : latestOnly(rows ?? []));
     }
     if (joined.includes("/actions/runs?head_sha=")) {
-      return ok(lines(world.workflowRuns));
+      const runs =
+        world.workflowRuns[workflowRunReads] ?? world.workflowRuns.at(-1);
+      workflowRunReads++;
+      return pagesAsked(args, (runs ?? []).map(workflowRunRow));
     }
     if (joined.includes("/status?")) {
       return ok(lines(world.statuses));

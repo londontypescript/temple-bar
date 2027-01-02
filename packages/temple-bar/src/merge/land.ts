@@ -5,14 +5,13 @@
 
 import type { Context } from "../context.ts";
 import { checkPullRequestSize, formatSizeReport } from "../pr/size.ts";
+import { readVerdict } from "./commit-checks.ts";
 import {
   describeAlerts,
   describeGhFailure,
-  readChecks,
   readOpenAlerts,
   readRequiredChecks,
   squashMerge,
-  type Check,
   type PullRequest,
   type Repository,
 } from "./github.ts";
@@ -21,7 +20,9 @@ import { checkOneConcern } from "./one-concern.ts";
 import { refuse } from "./refusal.ts";
 import {
   DEFAULT_TIMING,
+  describeFailures,
   waitForChecks,
+  waitingFor,
   type Sleep,
   type Timing,
 } from "./wait.ts";
@@ -67,23 +68,6 @@ async function refuseOnOpenAlerts(
       `${repository.defaultBranch} has open code-scanning alerts: ${describeAlerts(onDefault)}. Fix or dismiss them before merging more.`,
     );
   }
-}
-
-/** Checks that haven't finished, or that the ruleset requires and that
- * haven't started, each with GitHub's word for where it is. */
-function stillRunning(
-  checks: readonly Check[],
-  required: readonly string[],
-): string[] {
-  const present = new Set(checks.map((check) => check.name));
-  return [
-    ...checks
-      .filter((check) => check.state === "pending")
-      .map((check) => `${check.name} (${check.detail})`),
-    ...required
-      .filter((name) => !present.has(name))
-      .map((name) => `${name} (not started)`),
-  ];
 }
 
 export interface Landing {
@@ -149,14 +133,9 @@ export async function checkAndMerge(
   const timing = deps.timing ?? DEFAULT_TIMING;
   await checkSize(ctx, landing, root);
   const required = await readRequiredChecks(ctx, repository, root);
+  const commit = { repository, sha, required };
   for (let attempt = 1; ; attempt++) {
-    const checks = await waitForChecks(
-      ctx,
-      deps.sleep,
-      timing,
-      { repository, sha, required },
-      root,
-    );
+    const checks = await waitForChecks(ctx, deps.sleep, timing, commit, root);
     ctx.stdout.write(
       `merge: all ${String(checks.length)} checks passed on ${sha}\n`,
     );
@@ -177,10 +156,12 @@ export async function checkAndMerge(
     }
 
     const refusal = `GitHub refused the merge: ${describeGhFailure(merged)}`;
-    const running = stillRunning(
-      await readChecks(ctx, repository, sha, root),
-      required,
-    ).join(", ");
+    const verdict = await readVerdict(ctx, commit, root);
+    const failures = describeFailures(commit, verdict);
+    if (failures !== undefined) {
+      refuse(`${refusal}. Since merge read them, ${failures}`);
+    }
+    const running = waitingFor(verdict, true).join(", ");
     if (running === "") {
       refuse(refusal);
     }
