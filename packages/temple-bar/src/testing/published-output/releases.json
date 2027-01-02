@@ -224,5 +224,22 @@
       ".github/workflows/temple-bar-pr-title.yml"
     ],
     "tagCommit": "797de077da436826649ec5f1701f765f7ee0921d"
+  },
+  {
+    "version": "0.4.1",
+    "tarball": "https://registry.npmjs.org/@londontypescript/temple-bar/-/temple-bar-0.4.1.tgz",
+    "integrity": "sha512-Vkl0NCXK4spby3dsY5wyNi3W4aY8X3edq6piQ545nTAkUnqyF3U7JCItZVmVj63WBQ86dlQ/sntOZCskP+ai1Q==",
+    "gitHead": "d1610ce3cce7d777bffe9e4e09c09828a6c3c9c8",
+    "artifacts": [
+      "hooks/pre-commit",
+      "hooks/commit-msg",
+      "hooks/pre-push",
+      "hooks/reference-transaction",
+      "hooks/post-checkout",
+      ".github/workflows/temple-bar-judge.yml",
+      ".github/workflows/temple-bar-gate.yml",
+      ".github/workflows/temple-bar-pr-title.yml"
+    ],
+    "tagCommit": "d1610ce3cce7d777bffe9e4e09c09828a6c3c9c8"
   }
 ]
