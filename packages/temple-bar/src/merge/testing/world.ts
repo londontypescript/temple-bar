@@ -58,8 +58,24 @@ function lines(items: readonly object[]): string {
 
 /** A list as gh gives it: only its first page unless asked for them all. */
 function pagesAsked(args: readonly string[], rows: readonly object[]) {
-  const pages = listPages(rows);
-  return ok(args.includes("--paginate") ? pages : pages.split("\n")[0]);
+  return pagesOf(args, ok(listPages(rows)));
+}
+
+/** An answer to merge's reads of Dependabot, whose filter keeps each page as
+ * it is. Any other filter would print something else. */
+function unfiltered(args: readonly string[], whole: GhResult): GhResult {
+  const filter = args[args.indexOf("--jq") + 1];
+  return filter === "."
+    ? pagesOf(args, whole)
+    : fail(`unscripted filter: ${String(filter)}`);
+}
+
+/** The same as pagesAsked for an answer that holds every page, a page a
+ * line. A failure on a later page is never met by a call that asks for the
+ * first alone. */
+function pagesOf(args: readonly string[], whole: GhResult): GhResult {
+  const [first = "", ...more] = whole.stdout.trimEnd().split("\n");
+  return args.includes("--paginate") || more.length === 0 ? whole : ok(first);
 }
 
 export interface Harness {
@@ -263,6 +279,12 @@ export function harness(world: World): Harness {
     }
     if (joined.includes("code-scanning/alerts?ref=")) {
       return ok(lines(world.alertsOnDefault));
+    }
+    if (joined.includes(`/dependency-graph/compare/${BASE}...`)) {
+      return unfiltered(args, world.dependencyComparison);
+    }
+    if (joined.includes("/dependabot/alerts?state=open&")) {
+      return unfiltered(args, world.dependabotAlerts);
     }
     if (joined.startsWith("pr merge")) {
       if (mergeRequests++ < world.mergeRefusals) {

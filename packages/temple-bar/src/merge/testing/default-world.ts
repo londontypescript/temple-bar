@@ -3,6 +3,8 @@
 // Plain data with no state of its own, so each test gets a fresh copy from
 // defaultWorld(); world.ts turns it into git and gh answers.
 
+import type { GhResult } from "../../seams/gh.ts";
+
 export const HEAD = "a".repeat(40);
 export const MERGED_IN = "b".repeat(40);
 /** Where the branch left main, and main's tip in the primary checkout. */
@@ -119,6 +121,10 @@ export interface World {
   required: string[];
   alertsForPr: { number: number; rule: string; path: string }[] | "not-set-up";
   alertsOnDefault: { number: number; rule: string; path: string }[];
+  /** GitHub's comparison of the dependencies at the pull request's base and
+   * head, and its open Dependabot alerts: each list whole, a page a line. */
+  dependencyComparison: GhResult;
+  dependabotAlerts: GhResult;
   changedFiles: string[];
   packageBefore: string;
   packageAfter: string;
@@ -142,6 +148,13 @@ export interface World {
    * the listing's --jq prints them. Each one went past the judge. */
   bypasses: string;
 }
+
+const NO_ITEMS: GhResult = {
+  code: 0,
+  stdout: "[]\n",
+  stderr: "",
+  notFound: false,
+};
 
 export function defaultWorld(): World {
   return {
@@ -168,6 +181,8 @@ export function defaultWorld(): World {
     required: [],
     alertsForPr: [],
     alertsOnDefault: [],
+    dependencyComparison: NO_ITEMS,
+    dependabotAlerts: NO_ITEMS,
     changedFiles: ["src/x.ts"],
     packageBefore:
       '{"devDependencies":{"@londontypescript/temple-bar":"0.0.4"}}',

@@ -6,6 +6,8 @@
 // the root `merge` script setup writes, as `pnpm merge <N>` from the
 // default-branch checkout, the gate lists both packages and the merge lands.
 // A workflow run that couldn't start, beside green checks, stops the merge.
+// A vulnerable package the pull request adds, and Dependabot alerts that are
+// open or off, are listed and don't.
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,6 +25,24 @@ import {
   type MergeProject,
 } from "./support/merge-github.ts";
 import { describe, run } from "./support/run.ts";
+
+/** One entry of GitHub's comparison, and one of its open alerts. */
+const ADDED = {
+  change_type: "added",
+  manifest: "pnpm-lock.yaml",
+  name: "lodash",
+  version: "4.17.15",
+  vulnerabilities: [
+    { severity: "high", advisory_ghsa_id: "GHSA-35jh-r3h4-6jhm" },
+  ],
+};
+const ALERT = {
+  dependency: {
+    package: { name: "minimatch" },
+    manifest_path: "pnpm-lock.yaml",
+  },
+  security_advisory: { ghsa_id: "GHSA-p9q2-3w37-w9wr", severity: "medium" },
+};
 
 let launcher: PackedLauncher | undefined;
 let project: MergeProject | undefined;
@@ -118,8 +138,24 @@ void test(
     );
     await ok("git", ["reset", "-q", "--hard", pushedTip], worktree);
 
-    const merge = await run("pnpm", ["merge", "7"], inProject());
+    const merge = await run("pnpm", ["merge", "7"], {
+      ...inProject(),
+      env: {
+        ...inProject().env,
+        FAKE_GH_ADDED: JSON.stringify([ADDED]),
+        FAKE_GH_ALERTS: JSON.stringify([ALERT]),
+      },
+    });
     assert.equal(merge.code, 0, describe(merge));
+    assert.ok(
+      merge.stdout.includes(
+        "merge:   vulnerable dependencies added: 1, which merge doesn't refuse\n" +
+          "merge:     lodash 4.17.15 in pnpm-lock.yaml: high GHSA-35jh-r3h4-6jhm\n" +
+          "merge:   open Dependabot alerts: 1, which merge doesn't refuse\n" +
+          "merge:     minimatch in pnpm-lock.yaml: medium GHSA-p9q2-3w37-w9wr\n",
+      ),
+      describe(merge),
+    );
     assert.match(
       merge.stdout,
       /^ {2}passed {3}workspace packages \(the root and 2 package\(s\)\)$/m,
@@ -217,8 +253,15 @@ void test(
     assert.equal(await ok("git", originMain), main, "nothing merged");
 
     // The same pull request merges without that run.
-    const merged = await run("pnpm", ["merge", "8"], options);
+    const merged = await run("pnpm", ["merge", "8"], {
+      ...options,
+      env: { ...options.env, FAKE_GH_ALERTS: "off" },
+    });
     assert.equal(merged.code, 0, describe(merged));
+    assert.match(
+      merged.stdout,
+      /^merge: {3}vulnerable dependencies added: GitHub reported none\nmerge: {3}open Dependabot alerts: off for this repository$/m,
+    );
     assert.match(merged.stdout, /^merge: all 1 checks passed on /m);
   },
 );

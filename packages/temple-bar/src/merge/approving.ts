@@ -1,6 +1,6 @@
 // "What you are approving": a short section merge prints before it waits
 // for checks, so whoever is asked to approve the merge sees what the code
-// diff hides. Four things, each shown even when there is nothing, so "none"
+// diff hides. Five things, each shown even when there is nothing, so "none"
 // is a statement rather than a missing line:
 //
 //   - the maintainer's yes: each change that needs it (see approval.ts),
@@ -14,6 +14,8 @@
 //   - dependencies: packages added, removed, or moved to a new major
 //     version, from each package.json the pull request touches. Agents are
 //     best reviewed by the libraries they pull in.
+//   - Dependabot: the vulnerable packages the pull request adds, and the
+//     alerts open on the repository (see dependabot.ts).
 //   - incidents: how many open issues are labelled incident, which the
 //     rules ask for with every merge request.
 
@@ -23,6 +25,7 @@ import { LOCKFILE_NAMES } from "../gate/lengths.ts";
 import { REQUIRED_SCRIPTS } from "../gate/stack.ts";
 import { TEMPLE_BAR_PACKAGE } from "../judge/manifests.ts";
 import { reasonsForMaintainersYes } from "./approval.ts";
+import { oneLine } from "./github.ts";
 import {
   allDependencies,
   pinnedTempleBar,
@@ -182,11 +185,19 @@ function counted(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** The section's lines, without the "merge: " prefix. `incidents` is
- * undefined when GitHub couldn't be asked. */
+/** Entries as the section prints them. A pull request chooses the file
+ * names, package names and versions in them. */
+function indented(entries: readonly string[]): string[] {
+  return entries.map((entry) => `    ${oneLine(entry)}`);
+}
+
+/** The section's lines, without the "merge: " prefix. `dependabot` is
+ * what GitHub says of vulnerable dependencies, already in lines;
+ * `incidents` is undefined when GitHub couldn't be asked. */
 export function approvingSection(
   prNumber: number,
   changes: PullRequestChanges,
+  dependabot: readonly string[],
   incidents: number | undefined,
 ): string[] {
   const lines = [`what you are approving in #${String(prNumber)}:`];
@@ -196,7 +207,7 @@ export function approvingSection(
     maintainer.length === 0
       ? "  maintainer's yes: not needed"
       : `  maintainer's yes: needed for ${counted(maintainer.length, "change", "changes")}`,
-    ...maintainer.map((entry) => `    ${entry}`),
+    ...indented(maintainer),
   );
 
   const machinery = machineryChanges(changes);
@@ -204,7 +215,7 @@ export function approvingSection(
     machinery.length === 0
       ? "  machinery: none"
       : `  machinery: ${counted(machinery.length, "change", "changes")} to how this repository is checked`,
-    ...machinery.map((entry) => `    ${entry}`),
+    ...indented(machinery),
   );
 
   const dependencies = dependencyChanges(changes);
@@ -212,18 +223,21 @@ export function approvingSection(
     dependencies.length === 0
       ? "  dependencies: none added, removed or changed in major version"
       : `  dependencies: ${counted(dependencies.length, "change", "changes")}`,
-    ...dependencies.map((entry) => `    ${entry}`),
+    ...indented(dependencies),
   );
   const lockfiles = changes.files.filter((file) =>
     LOCKFILE_NAMES.has(path.posix.basename(file)),
   );
   if (lockfiles.length > 0) {
     lines.push(
-      `    ${lockfiles.join(", ")} changed too; versions within existing ranges and indirect dependencies aren't listed`,
+      ...indented([
+        `${lockfiles.join(", ")} changed too; of indirect dependencies and versions within existing ranges, only the vulnerable ones GitHub reports are listed, below`,
+      ]),
     );
   }
 
   lines.push(
+    ...dependabot,
     incidents === undefined
       ? "  incidents: could not count the open issues labelled incident"
       : `  incidents: ${counted(incidents, "open issue", "open issues")} labelled incident`,

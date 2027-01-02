@@ -93,6 +93,29 @@ the ruleset. Built in 0.0.5
 ([#64](https://github.com/londontypescript/temple-bar/issues/64)); this repo
 uses it once it pins that release.
 
+2027-01-01: merge judges every workflow run GitHub lists for the head commit,
+not only the checks inside them
+([#235](https://github.com/londontypescript/temple-bar/issues/235)). A run
+that couldn't start leaves no check, so merge never saw it, and a job skipped
+on its rerun hid its own failure, because GitHub then calls the run a success.
+Merge now reads the runs first, then every attempt's checks, and judges both
+by one rule, within one workflow and one event. The newest result decides if
+it is unfinished (merge waits) or if it passed, failed or was cancelled.
+Otherwise merge looks back: a skipped or neutral result never clears an
+earlier failure, and a cancelled one that was replaced doesn't count, unless
+everything after it was skipped and nothing before it passed. Work that was
+cancelled and then only skipped never ran to an end, so it is refused. A run
+never stands in for a required check, or for the rule that some check must
+have run. A list that is short, broken or missing a field is refused with its
+reason. The promise covers the runs GitHub lists at the last read before the
+merge: one that starts after that isn't seen. Built in 0.4.1.
+
+2027-01-02: from 0.4.1 merge also lists the vulnerable packages a pull request
+adds and the repository's open Dependabot alerts, and never refuses on them,
+because an alert can stay open until its fix reaches the default branch, so
+refusing would block the pull request that fixes it
+([#235](https://github.com/londontypescript/temple-bar/issues/235)).
+
 **Decision 54: a pull request closing several issues says why it is one
 concern** (decided 2026-10-03, after the judge's trial). `temple-bar merge`
 refuses a pull request that closes two or more issues unless its description

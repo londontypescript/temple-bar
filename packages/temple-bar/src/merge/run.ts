@@ -17,8 +17,10 @@ import {
   reasonsForMaintainerApproval,
 } from "./approval.ts";
 import { approvingSection } from "./approving.ts";
+import { dependabotLines } from "./dependabot.ts";
 import {
   countOpenIncidents,
+  oneLine,
   readPullRequest,
   readRepository,
   type PullRequest,
@@ -232,8 +234,13 @@ async function mergeAndReport(
   const changes = await readChanges(ctx, base, sha, root);
   // Printed before any refusal for the maintainer's yes, so the request
   // for that yes can carry it.
-  const incidents = await countOpenIncidents(ctx, root);
-  for (const line of approvingSection(options.prNumber, changes, incidents)) {
+  const section = approvingSection(
+    options.prNumber,
+    changes,
+    await dependabotLines(ctx, repository.nameWithOwner, base, sha, root),
+    await countOpenIncidents(ctx, root),
+  );
+  for (const line of section) {
     ctx.stdout.write(`merge: ${line}\n`);
   }
   // Bypass merges already on the default branch, listed for the maintainer
@@ -255,7 +262,7 @@ async function mergeAndReport(
   const guarded = checkChanges(changes);
   if (guarded.length > 0) {
     refuse(
-      `this pull request changes the checks that judge it: ${guarded.join("; ")}. ` +
+      `this pull request changes the checks that judge it: ${oneLine(guarded.join("; "))}. ` +
         ASK_FOR_ADMIN_MERGE,
     );
   }
@@ -269,13 +276,16 @@ async function mergeAndReport(
         `${ASK_THE_MAINTAINER}; once they say yes, run \`pnpm merge ${String(options.prNumber)} --maintainer-approved\` from the default-branch checkout.`,
     );
   }
-  if (reasons.length > 0) {
-    ctx.stdout.write(`merge: maintainer approved: ${reasons.join("; ")}\n`);
+  // Cleaned, because a file name with a line break in it could otherwise add
+  // a trailer to the squash message.
+  const approved = reasons.map((reason) => oneLine(reason));
+  if (approved.length > 0) {
+    ctx.stdout.write(`merge: maintainer approved: ${approved.join("; ")}\n`);
   }
   const message = buildSquashMessage(
     pullRequest,
     await readTrailers(ctx, `${upstream}..${sha}`, root),
-    reasons,
+    approved,
   );
 
   await checkAndMerge(

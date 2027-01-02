@@ -225,6 +225,21 @@ that it belongs to a newer workflow run. Checks from different workflows stay
 independent. The findings are recorded on the issue, and the maintainer is
 asked only if GitHub's records can't tell which run is newer.
 
+2027-01-01: runs are also kept apart by event, so a run for a push can't hide
+the failure of one for a pull request, or the other way round. And the newest
+run no longer decides whatever its result: a skipped or neutral result is
+passed over and never clears an earlier failure, and a cancelled one that was
+replaced counts only when nothing else decides
+([ADR 0003](0003-how-a-change-reaches-main.md), decision 33;
+[#235](https://github.com/londontypescript/temple-bar/issues/235)). Two jobs
+of one run can share a name, and GitHub's attempt number can be behind its
+checks. So when a run has more results for a name than attempts, it clears a
+failure only if the newest equal share of them, and every result since that
+failure, are all successes, whether the failure is in that run or an earlier
+one; in a run that didn't pass, every result of the name must be a success.
+Too low an attempt number only makes that share larger. In a GitHub Actions
+suite whose run isn't listed, the worst result of a name counts.
+
 ## Consequences
 
 - grand-union adopts a temple-bar whose AGENTS.md template carries decisions

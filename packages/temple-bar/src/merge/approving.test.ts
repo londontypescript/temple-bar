@@ -1,6 +1,6 @@
 // The "what you are approving" section: changes that need the maintainer's
-// yes, machinery changes, dependency changes and the open incident count,
-// each shown even when there are none.
+// yes, machinery changes, dependency changes, what Dependabot reports and the
+// open incident count, each shown even when there are none.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -32,7 +32,7 @@ const modified = (path: string) =>
   }) as const;
 
 void test("a pull request touching neither machinery nor dependencies says none, and zero incidents", () => {
-  assert.deepEqual(approvingSection(7, changes(["src/x.ts"]), 0), [
+  assert.deepEqual(approvingSection(7, changes(["src/x.ts"]), [], 0), [
     "what you are approving in #7:",
     "  maintainer's yes: not needed",
     "  machinery: none",
@@ -103,7 +103,7 @@ const TOOL_CONFIGS: Readonly<Record<string, string>> = {
 for (const [name, label] of Object.entries(TOOL_CONFIGS)) {
   void test(`names ${name} at the root and nested, and asks for no yes`, () => {
     const files = [name, `packages/a/${name}`];
-    const lines = approvingSection(7, changes(files), 0);
+    const lines = approvingSection(7, changes(files), [], 0);
     assert.deepEqual(lines.slice(1, 5), [
       "  maintainer's yes: not needed",
       "  machinery: 2 changes to how this repository is checked",
@@ -249,18 +249,59 @@ void test("a changed lockfile is mentioned, with what the list leaves out", () =
         },
       ],
     ),
+    [],
     1,
   );
   assert.deepEqual(lines.slice(3), [
     "  dependencies: none added, removed or changed in major version",
-    "    pnpm-lock.yaml changed too; versions within existing ranges and indirect dependencies aren't listed",
+    "    pnpm-lock.yaml changed too; of indirect dependencies and versions within existing ranges, only the vulnerable ones GitHub reports are listed, below",
     "  incidents: 1 open issue labelled incident",
+  ]);
+});
+
+void test("Dependabot's lines sit between the dependencies and the incidents", () => {
+  const dependabot = ["  open Dependabot alerts: GitHub reported none"];
+  assert.deepEqual(approvingSection(3, changes([]), dependabot, 0).slice(-3), [
+    "  dependencies: none added, removed or changed in major version",
+    ...dependabot,
+    "  incidents: 0 open issues labelled incident",
+  ]);
+});
+
+void test("file names, package names and versions can't forge a line, and are matched as they are", () => {
+  const esc = String.fromCodePoint(0x1b);
+  const dir = `a\nmerge: ${esc}[31mb`;
+  const shown = "a merge: [31mb";
+  const files = ["AGENTS.md", "tsconfig.json", "pnpm-lock.yaml"];
+  const lines = approvingSection(
+    3,
+    changes(
+      files.map((file) => `${dir}/${file}`),
+      [
+        {
+          path: `${dir}/package.json`,
+          before: undefined,
+          after: { dependencies: { [dir]: dir } },
+        },
+      ],
+    ),
+    [],
+    0,
+  );
+  assert.deepEqual(lines.slice(1, -1), [
+    "  maintainer's yes: needed for 1 change",
+    `    changes ${shown}/AGENTS.md`,
+    "  machinery: 1 change to how this repository is checked",
+    `    ${shown}/tsconfig.json (TypeScript config)`,
+    "  dependencies: 1 change",
+    `    added ${shown} ${shown} in ${shown}`,
+    `    ${shown}/pnpm-lock.yaml changed too; of indirect dependencies and versions within existing ranges, only the vulnerable ones GitHub reports are listed, below`,
   ]);
 });
 
 void test("an incident count GitHub couldn't give is said so", () => {
   assert.equal(
-    approvingSection(3, changes([]), undefined).at(-1),
+    approvingSection(3, changes([]), [], undefined).at(-1),
     "  incidents: could not count the open issues labelled incident",
   );
 });
@@ -280,7 +321,7 @@ void test("merge prints the section before waiting for checks, with its counts",
   const out = h.out();
   assert.match(
     out,
-    /merge: what you are approving in #7:\nmerge: {3}maintainer's yes: not needed\nmerge: {3}machinery: 1 change to how this repository is checked\nmerge: {5}eslint\.config\.js \(lint config\)\nmerge: {3}dependencies: 1 change\nmerge: {5}added zod \^4\.0\.0\nmerge: {3}incidents: 3 open issues labelled incident\n/,
+    /merge: what you are approving in #7:\nmerge: {3}maintainer's yes: not needed\nmerge: {3}machinery: 1 change to how this repository is checked\nmerge: {5}eslint\.config\.js \(lint config\)\nmerge: {3}dependencies: 1 change\nmerge: {5}added zod \^4\.0\.0\nmerge: {3}vulnerable dependencies added: GitHub reported none\nmerge: {3}open Dependabot alerts: GitHub reported none\nmerge: {3}incidents: 3 open issues labelled incident\n/,
   );
   assert.ok(
     out.indexOf("what you are approving") < out.indexOf("checks passed"),
@@ -296,7 +337,7 @@ void test("the section comes with a refusal for the maintainer's yes, so the req
   assert.match(h.err(), /needs the maintainer's yes/);
   assert.match(
     h.out(),
-    /merge: {3}maintainer's yes: needed for 1 change\nmerge: {5}changes AGENTS\.md\nmerge: {3}machinery: none\n.*\n.*incidents: 3 open issues/,
+    /merge: {3}maintainer's yes: needed for 1 change\nmerge: {5}changes AGENTS\.md\nmerge: {3}machinery: none\n.*\n.*\n.*\n.*incidents: 3 open issues/,
   );
 });
 
@@ -309,6 +350,7 @@ void test("the section lists each change that needs the maintainer, of both kind
         [],
         [modified(".github/workflows/ci.yml")],
       ),
+      [],
       0,
     ).slice(1, 4),
     [
